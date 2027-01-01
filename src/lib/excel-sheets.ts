@@ -87,5 +87,17 @@ export const SHEETS: SheetSpec[] = [
 			{ field: 'end_date', header: '사용종료일', example: '', note: '비우면 계속' },
 			remark
 		]
+	},
+	{
+		name: '기초재고',
+		screen: 'adjust',
+		columns: [
+			{ field: 'doc_date', header: '일자', required: true, example: '2027-01-01', note: '이날의 수량으로 맞춤' },
+			{ field: 'warehouse_code', header: '창고코드', required: true, example: 'WH-01' },
+			{ field: 'item_code', header: '품목코드', required: true, example: 'RM-201' },
+			{ field: 'lot_no', header: '로트번호', example: '', note: '로트 관리가 수동이면 필수, 자동이면 비워도 됨' },
+			{ field: 'expiry', header: '유효기한', example: '', note: '비우면 유효일수로 계산' },
+			{ field: 'qty', header: '수량', required: true, example: '50', note: '재고 단위' }
+		]
 	}
 ];

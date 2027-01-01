@@ -125,6 +125,17 @@ describe('엑셀', () => {
 		expect(errors.map((e) => [e.sheet, e.row, e.column])).toEqual([['품목', 4, '품목구분'], ['품목', 3, '품목코드'], ['BOM', 3, '부품코드']]);
 		expect(await db().$count(items)).toBe(before);
 	});
+	it('기초재고를 승인된 재고 조정으로 만든다', async () => {
+		const row = (more = {}) => ({ 일자: '2027-01-01', 창고코드: 'WH-01', 품목코드: 'RM-201', 수량: 5, ...more });
+		const rows = [row(), row({ 로트번호: 'OLD-1', 유효기한: '2027-06-30' }), row({ 창고코드: 'WH-02', 품목코드: 'SM-302', 수량: 1.5 })];
+		expect((await importWorkbook(actor, await book({ 기초재고: rows }), () => true)).counts).toEqual({ 기초재고: 3 });
+		const made = await db().execute(sql`select d.status, d.remark, count(*)::int as lines from docs d join doc_lines l on l.doc_id = d.id group by d.id order by d.id`);
+		expect([...made]).toEqual([{ status: 'confirmed', remark: '기초재고', lines: 2 }, { status: 'confirmed', remark: '기초재고', lines: 1 }]);
+		const { errors } = await importWorkbook(actor, await book({ 기초재고: [row({ 창고코드: 'W' }), row({ 수량: -1 }), row()] }), () => true);
+		expect(errors.map((e) => [e.row, e.column])).toEqual([[2, '창고코드'], [3, '수량']]);
+		const twice = await importWorkbook(actor, await book({ 기초재고: [row({ 로트번호: 'A' }), row({ 로트번호: 'A' })] }), () => true);
+		expect(twice.errors[0].message).toMatch(/두 번/);
+	});
 	it('시트마다 권한이 있어야 한다', async () => {
 		const file = await book({ 품목: [item('Z-1')] });
 		await refuses(importWorkbook(actor, file, (s) => s !== 'items'), /권한/, 403);
@@ -136,7 +147,7 @@ describe('엑셀', () => {
 		await refuses(parseWorkbook(Buffer.from('x')), /읽을 수 없/);
 	});
 	it('"="로 시작하는 값을 수식으로 쓰지 않고, 품목 목록에 단가가 없다', async () => {
-		const file = await exportScreen(db(), 'items');
+		const file = (await exportScreen(db(), 'items', new URL('http://x/'), true))!;
 		const read = (await import('read-excel-file/node')).readSheet;
 		const rows = await read(file);
 		expect(rows.some((r) => r[1] === '=X-2')).toBe(true);

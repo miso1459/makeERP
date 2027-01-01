@@ -1,13 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import writeXlsxFile from 'write-excel-file/node';
-
-const login = async (page: Page) => {
-	await page.goto('/login');
-	await page.getByRole('button', { name: '테스트 로그인' }).click();
-	await expect(page).toHaveURL('/');
-};
-const limited = () => [{ name: 'erp_session', value: readFileSync('tests/e2e/.session', 'utf8'), url: 'http://localhost:3000' }];
+import { limited, login } from './helper.ts';
 
 test('테스트 로그인은 서버에서 직접 접속할 때만 되고, 프록시를 거치면 세션이 끝난다', async ({ page }) => {
 	await login(page);

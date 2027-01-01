@@ -1,5 +1,10 @@
 import writeXlsxFile, { type Row } from 'write-excel-file/node';
 import { LIST_COLUMNS, labelOf, type Col } from '../../columns.ts';
+import { docListColumns } from '../../doc-columns.ts';
+import { docKindOf } from '../../doc-kinds.ts';
+import { readPeriod } from '../../period.ts';
+import type { ScreenId } from '../../screens.ts';
+import { VIEWS, viewColumns, type ViewId } from '../../views.ts';
 import type { Reader } from '../db/index.ts';
 import { listBom } from '../master/bom.ts';
 import { defectCodes, processCodes } from '../master/codes.ts';
@@ -12,6 +17,9 @@ import { listRouting } from '../master/routing.ts';
 import { listWarehouses } from '../master/warehouses.ts';
 import { listRoles } from '../system/roles.ts';
 import { listUsers } from '../system/users.ts';
+import { listDocs } from '../docs/queries.ts';
+import { today } from '../input.ts';
+import { readView } from '../queries/views.ts';
 
 type Rows = Record<string, unknown>[];
 const SOURCES: Record<keyof typeof LIST_COLUMNS, (reader: Reader) => Promise<Rows>> = {
@@ -29,7 +37,7 @@ const SOURCES: Record<keyof typeof LIST_COLUMNS, (reader: Reader) => Promise<Row
 	roles: listRoles
 };
 
-export const canExport = (screen: string): screen is keyof typeof SOURCES => screen in SOURCES;
+const canExport = (screen: string): screen is keyof typeof SOURCES => screen in SOURCES;
 
 /** 글자는 항상 문자열 셀로 써서 "="로 시작해도 수식이 되지 않는다. */
 export function cellsOf(columns: readonly Col[], rows: Rows): Row[] {
@@ -40,7 +48,7 @@ export function cellsOf(columns: readonly Col[], rows: Rows): Row[] {
 			if (col.choices) return { type: String, value: labelOf(col.choices, value) };
 			if (col.type === 'number') return { type: Number, value: Number(value) };
 			if (col.type === 'datetime')
-				return { type: Date, value: seoul(value as Date), format: 'yyyy-mm-dd hh:mm' };
+				return { type: Date, value: seoul(new Date(value as Date | string)), format: 'yyyy-mm-dd hh:mm' };
 			return { type: String, value: String(value) };
 		})
 	);
@@ -57,13 +65,28 @@ export const headerRow = (columns: readonly Col[]): Row =>
 		backgroundColor: '#f4f4f5'
 	}));
 
-export async function exportScreen(reader: Reader, screen: keyof typeof SOURCES): Promise<Buffer> {
-	const columns: readonly Col[] = LIST_COLUMNS[screen];
+/** 화면의 목록을 엑셀로 만든다. 단가를 볼 수 없으면 그 열을 조회하지도 쓰지도 않는다. */
+export async function exportScreen(reader: Reader, screen: ScreenId, url: URL, price: boolean): Promise<Buffer | null> {
+	if (canExport(screen)) return toExcel(LIST_COLUMNS[screen], await SOURCES[screen](reader));
+	const doc = docKindOf(screen);
+	if (doc)
+		return toExcel(
+			docListColumns(doc.id, price),
+			await listDocs(reader, doc.id, { ...readPeriod(url, today()), price })
+		);
+	if (screen in VIEWS) {
+		const id = screen as ViewId;
+		return toExcel(viewColumns(id, price), (await readView(reader, id, url, price)).rows);
+	}
+	return null;
+}
+
+function toExcel(columns: readonly Col[], rows: Rows): Promise<Buffer> {
 	return writeXlsxFile(
 		[
 			{
 				sheet: '목록',
-				data: [headerRow(columns), ...cellsOf(columns, await SOURCES[screen](reader))],
+				data: [headerRow(columns), ...cellsOf(columns, rows)],
 				columns: columns.map((col) => ({ width: Math.round((col.width ?? 120) / 7) })),
 				stickyRowsCount: 1
 			}

@@ -10,6 +10,7 @@
 		required = false,
 		disabled = false,
 		error,
+		headers,
 		onpick
 	}: {
 		label: string;
@@ -20,6 +21,7 @@
 		required?: boolean;
 		disabled?: boolean;
 		error?: string;
+		headers?: string[];
 		onpick: (row: Found) => void;
 	} = $props();
 	let lookup: Lookup;
@@ -40,4 +42,4 @@
 	</button>
 	{#if error}<p class="col-start-2 text-xs text-bad">{error}</p>{/if}
 </div>
-<Lookup bind:this={lookup} {kind} {filter} title="{label} 찾기" onpick={([row]) => onpick(row)} />
+<Lookup bind:this={lookup} {kind} {filter} {headers} title="{label} 찾기" onpick={([row]) => onpick(row)} />

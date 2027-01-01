@@ -3,9 +3,11 @@ import { and, eq } from 'drizzle-orm';
 import { createSession } from '../../src/lib/server/auth/session.ts';
 import { closeDb, db } from '../../src/lib/server/db/index.ts';
 import { roles, user_roles, users } from '../../src/lib/server/db/schema.ts';
+import { seedDemoDocs } from '../../src/lib/server/demo-docs.ts';
 import { resetDb } from '../reset.ts';
 
 await resetDb();
+await seedDemoDocs();
 /** 기준정보 단순참고자의 세션을 만들어 시험에서 쿠키로 쓴다. */
 const token = await db().transaction(async (tx) => {
 	const [user] = await tx

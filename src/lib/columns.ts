@@ -7,7 +7,7 @@ export type Col = {
 	width?: number;
 	align?: 'left' | 'center' | 'right';
 	/** number는 오른쪽 정렬하고 엑셀에서 숫자로 쓴다. */
-	type?: 'text' | 'number' | 'date' | 'datetime' | 'bool';
+	type?: 'text' | 'number' | 'date' | 'datetime' | 'check';
 	/** 저장된 값을 화면 이름으로 바꾼다. */
 	choices?: readonly Choice[];
 	/** 그리드에서 고칠 수 있는 열. 함수면 행마다 정한다. */
@@ -15,7 +15,7 @@ export type Col = {
 	required?: boolean;
 };
 
-const choices = (pairs: Record<string, string | [string, Tone]>): Choice[] =>
+export const choices = (pairs: Record<string, string | [string, Tone]>): Choice[] =>
 	Object.entries(pairs).map(([value, v]) =>
 		typeof v === 'string' ? { value, label: v } : { value, label: v[0], tone: v[1] }
 	);
@@ -54,6 +54,7 @@ export const DOC_STATUS = choices({
 	canceled: ['취소', 'bad']
 });
 export const CLOSING_KIND = choices({ purchase: '자재 매입', subcontract: '외주 매입', sales: '매출' });
+export const CHECK_KIND = choices({ in: '수입', process: '공정', final: '최종', ship: '출하' });
 export const TARGET = choices({ true: '대상', false: '대상 아님' });
 
 export const values = (list: readonly Choice[]) => list.map((c) => c.value);

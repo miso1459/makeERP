@@ -6,6 +6,7 @@
 		spec?: string;
 		unit?: string;
 		procurement?: string;
+		lot_mode?: string;
 	};
 </script>
 
@@ -17,6 +18,7 @@
 		title,
 		filter = '',
 		multiple = false,
+		headers = ['코드', '이름', '규격', '단위'],
 		onpick
 	}: {
 		kind: string;
@@ -24,6 +26,7 @@
 		/** 고를 수 있는 대상을 좁히는 조건. 예: make,outsource */
 		filter?: string;
 		multiple?: boolean;
+		headers?: string[];
 		onpick: (rows: Found[]) => void;
 	} = $props();
 
@@ -91,7 +94,7 @@
 		<div class="h-80 overflow-y-auto rounded-lg border border-line">
 			<table class="w-full border-separate border-spacing-0">
 				<thead class="sticky top-0 bg-panel text-left text-muted">
-					<tr class="h-8 *:px-3"><th>코드</th><th>이름</th><th>규격</th><th>단위</th></tr>
+					<tr class="h-8 *:px-3">{#each headers as header (header)}<th>{header}</th>{/each}</tr>
 				</thead>
 				<tbody>
 					{#each rows as row (row.id)}

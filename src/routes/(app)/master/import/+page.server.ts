@@ -19,7 +19,11 @@ export const actions: Actions = {
 			return await importWorkbook(
 				{ userId: event.locals.user!.id, source: 'web' },
 				Buffer.from(await file.arrayBuffer()),
-				(screen) => event.locals.permissions![screen].scope === 'write'
+				(screen) => {
+					const access = event.locals.permissions![screen];
+					// 기초재고는 승인된 재고 조정이 된다.
+					return access.scope === 'write' && (screen !== 'adjust' || access.approve);
+				}
 			);
 		} catch (problem) {
 			if (problem instanceof AppError) return fail(problem.status, { message: problem.message });

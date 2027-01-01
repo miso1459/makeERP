@@ -41,7 +41,7 @@ describe('조정과 이동', () => {
 		await cancel(b.id);
 		expect(await stockOf(glue, w1)).toBe(10);
 		await refuses(cancel(b.id), /확정한 전표만/);
-		await refuses(removeDoc(who, a.id, undefined), /지울 수 없습니다/);
+		await refuses(removeDoc(who, 'stock_adjust', a.id, undefined), /지울 수 없습니다/);
 	});
 	it('사유가 없으면 저장하지 않는다', () => refuses(adjust(glue, '2027-01-02', '1', { reason: '' }), /사유/));
 	it('마이너스를 허용하면 모자라도 이동하고, 아니면 막는다', async () => {

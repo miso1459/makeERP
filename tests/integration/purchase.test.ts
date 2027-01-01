@@ -37,9 +37,9 @@ describe('발주와 입고', () => {
 		await refuses(cancel(po.id), new RegExp(a.no));
 		await cancel(a.id);
 		expect((await read('purchase_order', po.id)).head.shown_status).toBe('confirmed');
-		await closeDoc(who, po.id, undefined, true);
+		await closeDoc(who, 'purchase_order', po.id, undefined, true);
 		await refuses(doc('receipt', { doc_date: '2027-01-05', partner_id: wood, warehouse_id: w1 }, [{ source_line_id: (await read('purchase_order', po.id)).lines[0].id, item_id: board, qty: '1' }]), /끝낸 전표/);
-		await closeDoc(who, po.id, undefined, false);
+		await closeDoc(who, 'purchase_order', po.id, undefined, false);
 		await receive(po.no, '60');
 	});
 	it('발주 단위로 들어와도 재고 단위로 쌓는다', async () => {
@@ -61,7 +61,7 @@ describe('발주와 입고', () => {
 		expect((await read('purchase_order', saved.id)).lines[0].price).toBe('32000');
 		const seen = (await readDoc(db(), 'purchase_order', saved.id, { price: false }))!;
 		expect(JSON.stringify([seen, await listDocs(db(), 'purchase_order', { from: '2027-01-01', to: '2027-12-31', price: false }), await listSources(db(), 'receipt', { partner_id: null, warehouse_id: null, date: '2027-12-31', price: false }), await listOpenLines(db(), ['purchase_order'], '2027-01-01', false)])).not.toMatch(/price|amount/);
-		await refuses(confirmDoc({ ...who, access: { ...who.access, approve: false } }, saved.id, undefined), /모듈 관리자만/, 403);
+		await refuses(confirmDoc({ ...who, access: { ...who.access, approve: false } }, 'purchase_order', saved.id, undefined), /모듈 관리자만/, 403);
 	});
 });
 

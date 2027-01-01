@@ -1,5 +1,5 @@
 import { error, json } from '@sveltejs/kit';
-import { and, asc, eq, ilike, inArray, or, type SQL } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { items, partners, processes } from '#lib/server/db/schema.ts';
 import type { RequestHandler } from './$types';
@@ -32,7 +32,8 @@ export const GET: RequestHandler = async ({ params, url }) => {
 				name: items.name,
 				spec: items.spec,
 				unit: items.unit,
-				procurement: items.procurement
+				procurement: items.procurement,
+				lot_mode: items.lot_mode
 			})
 			.from(items)
 			.where(and(...match(items), filter.length ? inArray(items.procurement, filter) : undefined))
@@ -58,7 +59,20 @@ export const GET: RequestHandler = async ({ params, url }) => {
 			.where(and(...match(processes)))
 			.orderBy(asc(processes.code))
 			.limit(LIMIT + 1);
-	else error(404, '없는 자료입니다.');
+	else if (params.kind === 'lots') {
+		// 조건은 "품목번호,창고번호"다. 창고가 없으면 그 품목의 모든 로트를 찾는다.
+		const [item, warehouse] = filter.map(Number);
+		if (!Number.isSafeInteger(item) || (warehouse !== undefined && !Number.isSafeInteger(warehouse))) error(400, '품목을 먼저 고르세요.');
+		const like = `%${words.join(' ').replace(/[\\%_]/g, '\\$&')}%`;
+		rows = (await db().execute(sql`
+			select t.id::int as id, t.lot_no as code, '생성 ' || t.made_date || coalesce(', 기한 ' || t.expiry, '') as name,
+				trim_scale(coalesce(sum(s.qty) filter (where s.state = 'ok'), 0))::text as spec,
+				trim_scale(coalesce(sum(s.qty) filter (where s.state = 'bad'), 0))::text as unit
+			from lots t left join stock s on s.lot_id = t.id ${warehouse ? sql`and s.warehouse_id = ${warehouse}` : sql``}
+			where t.item_id = ${item} and t.lot_no ilike ${like}
+			group by t.id ${warehouse ? sql`having sum(s.qty) <> 0` : sql``} order by t.made_date desc, t.lot_no desc limit ${LIMIT + 1}
+		`)) as unknown as { id: number; code: string; name: string }[];
+	} else error(404, '없는 자료입니다.');
 
 	return json({ rows: rows.slice(0, LIMIT), more: rows.length > LIMIT });
 };

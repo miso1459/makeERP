@@ -7,7 +7,7 @@ import { env } from '#lib/server/env.ts';
 import { systemMenuAllowed, whereFrom } from '#lib/server/net.ts';
 import { combine, isAnyAdmin, loadGrants, requireScreen } from '#lib/server/permissions.ts';
 import { networkRule } from '#lib/server/settings.ts';
-import { screenOfPath } from '#lib/screens.ts';
+import { MODULES, screenOfPath } from '#lib/screens.ts';
 
 export const init: ServerInit = () => {
 	try {
@@ -19,7 +19,7 @@ export const init: ServerInit = () => {
 };
 
 export const handle: Handle = async ({ event, resolve }) => {
-	const { locals, url } = event;
+	const { locals } = event;
 	locals.user = null;
 	locals.sessionHash = null;
 	locals.permissions = null;
@@ -53,7 +53,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (event.route.id?.startsWith('/(app)')) {
 		if (!locals.user) redirect(303, '/login');
 		if (locals.waiting) redirect(303, `/login/${locals.waiting}`);
-		const screen = screenOfPath(url.pathname);
+		// 주소를 %69tems처럼 써도 같은 화면으로 열리므로, 주소가 아니라 찾은 경로로 권한을 정한다.
+		const path = event.route.id
+			.replace('/(app)', '')
+			.replace(/\[(\w+)(=\w+)?\]/g, (_, name: string) => (event.params as Record<string, string>)[name] ?? '');
+		const screen = screenOfPath(path);
+		if (!screen && MODULES.some((m) => path.startsWith(`/${m.id}/`))) error(404, '없는 화면입니다.');
 		if (screen) {
 			if (screen.module === 'system' && !locals.systemAllowed)
 				error(403, '시스템 메뉴는 허용된 사내 주소에서만 열 수 있습니다.');

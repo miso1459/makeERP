@@ -9,7 +9,8 @@ import { requireScreen, type ScreenAccess, type Scope } from './permissions.ts';
  * 사용자에게 알릴 오류는 { message, fields }로 돌려준다.
  */
 export function screenAction<R>(
-	screen: ScreenId,
+	/** 여러 화면이 나누어 쓰는 경로는 주소에서 화면을 정한다. */
+	where: ScreenId | ((event: RequestEvent) => ScreenId),
 	scope: Scope,
 	work: (
 		input: Record<string, unknown>,
@@ -17,7 +18,7 @@ export function screenAction<R>(
 	) => Promise<R>
 ) {
 	return async (event: RequestEvent) => {
-		const access = requireScreen(event, screen, scope);
+		const access = requireScreen(event, typeof where === 'function' ? where(event) : where, scope);
 		const actor: Actor = { userId: event.locals.user!.id, source: 'web' };
 		try {
 			const input = parseJson((await event.request.formData()).get('json'));

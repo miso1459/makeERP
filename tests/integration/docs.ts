@@ -41,10 +41,14 @@ export const makeItem = (code: string, more = {}) =>
 export async function doc(kind: DocKindId, head: Record<string, unknown>, lines: Record<string, unknown>[], confirm = true) {
 	const saved = await saveDoc(who, kind, { ...head, lines });
 	if (!confirm || saved.confirmed) return saved;
-	return { ...saved, note: await confirmDoc(who, saved.id, undefined), confirmed: true };
+	return { ...saved, note: await confirmDoc(who, kind, saved.id, undefined), confirmed: true };
 }
-export const confirm = (docId: number) => confirmDoc(who, docId, undefined);
-export const cancel = (docId: number) => cancelDoc(who, docId, undefined);
+const kindOf = async (docId: number) => {
+	const [row] = (await db().execute(sql`select kind from docs where id = ${docId}`)) as unknown as { kind: DocKindId }[];
+	return row.kind;
+};
+export const confirm = async (docId: number) => confirmDoc(who, await kindOf(docId), docId, undefined);
+export const cancel = async (docId: number) => cancelDoc(who, await kindOf(docId), docId, undefined);
 export const read = async (kind: DocKindId, docId: number) => (await readDoc(db(), kind, docId, { price: true }))!;
 
 export const sources = (kind: DocKindId, { date = '2027-12-31', ...f }: { date?: string; partner_id?: number; warehouse_id?: number } = {}) =>

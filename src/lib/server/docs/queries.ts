@@ -87,10 +87,11 @@ export async function readDoc(reader: Reader, kind: DocKindId, id: number, { pri
 			trim_scale(l.system_qty)::text as system_qty, trim_scale(l.qty - l.system_qty)::text as diff_qty, l.supply, l.disposal,
 			l.defect_type_id::int as defect_type_id, f.name as defect_name, l.reason, l.return_free, l.remark,
 			${docKind(kind).order ? sql`trim_scale(round(${LEFT} / l.factor, 6))::text` : sql`null`} as left_qty,
-			${['receipt', 'subcontract_receipt', 'shipment'].includes(kind) ? sql`(select string_agg(distinct t.lot_no, ', ') from stock_ledger g join lots t on t.id = g.lot_id where g.line_id = l.id and g.item_id = l.item_id)` : sql`null`} as used_lots
+			${['receipt', 'subcontract_receipt', 'shipment'].includes(kind) ? sql`(select string_agg(distinct t.lot_no, ', ') from stock_ledger g join lots t on t.id = g.lot_id where g.line_id = l.id and g.item_id = l.item_id)` : sql`null`} as used_lots,
+			${kind === 'inspection' ? sql`case when sd.kind = 'shipment' then 'ship' when sd.kind <> 'production_result' then 'in' when ${laterStep(sql`sl.step_id`)} then 'process' else 'final' end` : sql`null`} as "check"
 			${money(price, sql`trim_scale(l.price)::text`, 'price')} ${money(price, sql`l.price_kind`, 'price_kind')} ${money(price, sql`l.amount::text`, 'amount')}
 		from doc_lines l join docs d on d.id = l.doc_id join items i on i.id = l.item_id left join doc_lines sl on sl.id = l.source_line_id left join docs sd on sd.id = sl.doc_id
-		left join order_steps s on s.id = l.step_id left join defect_types f on f.id = l.defect_type_id
+		left join order_steps s on s.id = coalesce(l.step_id, sl.step_id) left join defect_types f on f.id = l.defect_type_id
 		where l.doc_id = ${id} order by l.seq`
 	);
 	return { head, lines };

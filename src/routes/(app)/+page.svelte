@@ -15,6 +15,19 @@
 
 <div class="flex flex-col gap-6 p-6">
 	<h1 class="text-2xl font-bold text-title">{data.me.name}님, 어떤 일을 할까요?</h1>
+	{#if data.counts.length > 0}
+		<ul class="flex flex-wrap gap-3">
+			{#each data.counts as c (c.label)}
+				{const screen = SCREENS.find((s) => s.id === c.screen)!}
+				<li>
+					<a href={screenPath(screen)} class="card flex min-w-36 flex-col gap-1 hover:bg-panel">
+						<span class="note">{c.label}</span>
+						<span class={['text-2xl font-bold', c.bad && c.count > 0 && 'text-bad']}>{c.count.toLocaleString()}건</span>
+					</a>
+				</li>
+			{/each}
+		</ul>
+	{/if}
 	{#each groups as group (group.id)}
 		<section class="flex flex-col gap-2">
 			<h2 class="text-base font-semibold">{group.name}</h2>

@@ -64,7 +64,7 @@ export const SCREENS = [
 	{ id: 'prices', module: 'master', name: '단가이력조회', desc: '거래처와 품목별 단가를 등록하고 이력을 봅니다.', price: true },
 	{ id: 'defects', module: 'master', name: '불량유형등록', desc: '검사와 공정 실적에서 쓸 불량 유형을 등록합니다.' },
 	{ id: 'company', module: 'master', name: '회사정보등록', desc: '출력물에 나오는 우리 회사 정보를 등록합니다.' },
-	{ id: 'import', module: 'master', name: '엑셀가져오기', desc: '품목, 단위환산, 거래처, BOM을 한 번에 등록합니다.' },
+	{ id: 'import', module: 'master', name: '엑셀가져오기', desc: '품목, 단위환산, 거래처, BOM, 기초재고를 한 번에 등록합니다.' },
 	{ id: 'users', module: 'system', name: '사용자등록', desc: '구글 계정으로 로그인한 사용자에게 모듈별 권한을 줍니다.' },
 	{ id: 'roles', module: 'system', name: '권한등록', desc: '기본 권한을 보고 회사에 필요한 권한을 추가합니다.' },
 	{ id: 'settings', module: 'system', name: '시스템설정', desc: '로그인과 외부접속, 자동확정을 정합니다.' }

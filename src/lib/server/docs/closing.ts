@@ -183,14 +183,14 @@ export async function cancelClosing(actor: Actor, kind: ClosingKind, data: Recor
 export const listAmounts = (reader: Reader, kinds: ClosingKind[], from: string, to: string) =>
 	reader.execute(sql`
 		select l.id::int as id, c.kind, to_char(c.month, 'YYYY-MM') as month, p.code as partner_code, p.name as partner_name, p.biz_no,
-			d.kind as doc_kind, d.no, d.doc_date::text as doc_date, i.code as item_code, i.name as item_name, i.spec,
+			d.kind as doc_kind, d.id::int as doc_id, d.no, d.doc_date::text as doc_date, i.code as item_code, i.name as item_name, i.spec,
 			l.unit, trim_scale(l.qty)::text as qty, trim_scale(l.price)::text as price,
 			(l.amount * case when d.kind in ('purchase_return', 'supply_issue', 'sales_return') then -1 else 1 end)::text as amount
 		from doc_lines l join closings c on c.id = l.closing_id join docs d on d.id = l.doc_id
 		join partners p on p.id = c.partner_id join items i on i.id = l.item_id
 		where c.kind in ${kinds} and c.month between ${from}::date and ${to}::date
 		union all
-		select -c.id::int, c.kind, to_char(c.month, 'YYYY-MM'), p.code, p.name, p.biz_no, v.kind, '', null, '', v.name, '', '', null, null, v.amount::text
+		select -c.id::int, c.kind, to_char(c.month, 'YYYY-MM'), p.code, p.name, p.biz_no, v.kind, null, '', null, '', v.name, '', '', null, null, v.amount::text
 		from closings c join partners p on p.id = c.partner_id
 		cross join lateral (values ('carry_in', '전월 이월', -c.carry_in), ('carry_out', '차월 이월', c.carry_out)) v (kind, name, amount)
 		where c.kind in ${kinds} and c.month between ${from}::date and ${to}::date and v.amount <> 0

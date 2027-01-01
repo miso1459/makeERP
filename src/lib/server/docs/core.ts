@@ -271,9 +271,9 @@ async function contextOf(tx: Tx, actor: Actor, doc: Doc): Promise<Context> {
 }
 
 /** 확정하거나 승인한다. 알릴 내용을 돌려준다. */
-export async function confirmIn(tx: Tx, who: Who, id: number, version: number | undefined): Promise<string> {
+export async function confirmIn(tx: Tx, who: Who, kind: DocKindId, id: number, version: number | undefined): Promise<string> {
 	const before = await lockRow(tx, docs, id, version);
-	const kind = before.kind as DocKindId;
+	assertKind(before, kind);
 	needConfirm(who, kind);
 	own(who, before);
 	if (before.status !== 'draft' && before.status !== 'waiting')
@@ -314,32 +314,37 @@ export async function saveDoc(who: Who, kind: DocKindId, data: Record<string, un
 		return save(async (tx) => {
 			await lockPosting(tx);
 			const doc = await storeDoc(tx, who, kind, data);
-			return { id: doc.id, no: doc.no, note: await confirmIn(tx, who, doc.id, undefined), confirmed: true };
+			return { id: doc.id, no: doc.no, note: await confirmIn(tx, who, kind, doc.id, undefined), confirmed: true };
 		});
 	const doc = await save((tx) => storeDoc(tx, who, kind, data));
 	const result = { id: doc.id, no: doc.no, note: '', confirmed: false };
 	if (mode !== 'confirm' || !who.access.confirm) return result;
 	if (!((await loadSettings(db())).auto_confirm as Record<string, boolean>)[kind]) return result;
 	try {
-		return { ...result, note: await confirmDoc(who, doc.id, doc.version), confirmed: true };
+		return { ...result, note: await confirmDoc(who, kind, doc.id, doc.version), confirmed: true };
 	} catch (problem) {
 		if (!(problem instanceof AppError)) throw problem;
-		return { ...result, note: `작성 상태로 저장했습니다. 확정하지 못한 이유: ${problem.message}` };
+		return { ...result, note: `확정하지 못해 작성 상태로 두었습니다. ${problem.message}` };
 	}
 }
 
-export const confirmDoc = (who: Who, id: number, version: number | undefined) =>
+/** 권한을 검사한 화면의 전표인지 확인한다. */
+const assertKind = (doc: Doc, kind: DocKindId) => {
+	if (doc.kind !== kind) throw new AppError('다른 종류의 전표입니다.', {}, 403);
+};
+
+export const confirmDoc = (who: Who, kind: DocKindId, id: number, version: number | undefined) =>
 	save(async (tx) => {
 		await lockPosting(tx);
-		return confirmIn(tx, who, id, version);
+		return confirmIn(tx, who, kind, id, version);
 	});
 
 /** 확정이나 승인을 취소한다. 수불은 반대 수량을 더해 되돌린다. */
-export const cancelDoc = (who: Who, id: number, version: number | undefined) =>
+export const cancelDoc = (who: Who, kind: DocKindId, id: number, version: number | undefined) =>
 	save(async (tx) => {
 		await lockPosting(tx);
 		const before = await lockRow(tx, docs, id, version);
-		const kind = before.kind as DocKindId;
+		assertKind(before, kind);
 		needConfirm(who, kind);
 		own(who, before);
 		if (before.status !== 'confirmed' && before.status !== 'waiting')
@@ -371,19 +376,21 @@ export const cancelDoc = (who: Who, id: number, version: number | undefined) =>
 	});
 
 /** 한 번도 확정하지 않은 전표만 지운다. */
-export const removeDoc = (who: Who, id: number, version: number | undefined) =>
+export const removeDoc = (who: Who, kind: DocKindId, id: number, version: number | undefined) =>
 	save(async (tx) => {
 		const before = await lockRow(tx, docs, id, version);
+		assertKind(before, kind);
 		own(who, before);
 		if (before.status !== 'draft') throw new AppError('확정한 적이 있는 전표는 지울 수 없습니다.');
 		await deleteRow(tx, who.actor, docs, before);
 	});
 
 /** 잔량이 남은 발주, 수주, 제조오더를 끝내거나 끝냄을 푼다. */
-export const closeDoc = (who: Who, id: number, version: number | undefined, closed: boolean) =>
+export const closeDoc = (who: Who, kind: DocKindId, id: number, version: number | undefined, closed: boolean) =>
 	save(async (tx) => {
 		await lockPosting(tx);
 		const before = await lockRow(tx, docs, id, version);
+		assertKind(before, kind);
 		if (!who.access.approve) throw new AppError('끝냄은 모듈 관리자만 할 수 있습니다.', {}, 403);
 		if (!docKind(before.kind).order || before.status !== 'confirmed')
 			throw new AppError('확정하거나 승인한 오더만 끝낼 수 있습니다.');

@@ -7,6 +7,7 @@
 	import { labelOf, type Col } from '#lib/columns.ts';
 	import { gridText } from '#lib/grid-locale.ts';
 	import Badge from './Badge.svelte';
+	import CheckCell from './CheckCell.svelte';
 
 	let {
 		rows,
@@ -37,7 +38,7 @@
 	} = $props();
 
 	const canEdit = (col: Col, row: GridRow) =>
-		!!onedit && (typeof col.edit === 'function' ? col.edit(row) : !!col.edit);
+		!!onedit && col.type !== 'check' && (typeof col.edit === 'function' ? col.edit(row) : !!col.edit);
 
 	/** 그리드에는 화면 이름으로 바꾼 사본을 준다. 그래야 필터와 정렬이 보이는 글자대로 된다. */
 	const display = (col: Col, value: unknown) => {
@@ -85,6 +86,16 @@
 					const text = String(ctx.getValue() ?? '');
 					const tone = col.choices!.find((c) => c.label === text)?.tone;
 					return renderComponent(Badge, { label: text, tone });
+				}
+			}),
+			...(col.type === 'check' && {
+				cell: (ctx) => {
+					const row = original(ctx.row.original);
+					return renderComponent(CheckCell, {
+						label: col.header,
+						checked: !!row[col.field],
+						onchange: (value: boolean) => onedit?.(row[rowKey], col.field, value)
+					});
 				}
 			}),
 			...(onedit && {

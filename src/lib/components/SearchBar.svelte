@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Download, Search } from '@lucide/svelte';
 	import { page } from '$app/state';
+	import type { Snippet } from 'svelte';
 	import type { Choice } from '#lib/columns.ts';
 
 	let {
@@ -8,7 +9,8 @@
 		filters = [],
 		values = $bindable({}),
 		placeholder = '코드나 이름으로 찾기',
-		excel = true
+		excel = true,
+		children
 	}: {
 		keyword?: string;
 		/** 라디오로 고르는 조건. 값이 ''이면 전체다. */
@@ -16,12 +18,15 @@
 		values?: Record<string, string>;
 		placeholder?: string;
 		excel?: boolean;
+		/** 조건 줄의 맨 앞에 둘 것 */
+		children?: Snippet;
 	} = $props();
 	const uid = $props.id();
 </script>
 
-{#if filters.length > 0}
-	<div class="flex flex-wrap gap-x-6 gap-y-2">
+{#if filters.length > 0 || children}
+	<div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+		{@render children?.()}
 		{#each filters as filter (filter.field)}
 			<div class="flex items-center gap-3" role="radiogroup" aria-label={filter.label}>
 				<span class="note">{filter.label}</span>
@@ -47,6 +52,6 @@
 		<input class="field pl-9!" aria-label="찾기" {placeholder} bind:value={keyword} />
 	</label>
 	{#if excel}
-		<a class="btn ml-auto" href="{page.url.pathname}/export" download><Download size={15} />Excel</a>
+		<a class="btn ml-auto" href="{page.url.pathname}/export{page.url.search}" download><Download size={15} />Excel</a>
 	{/if}
 </div>

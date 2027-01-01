@@ -5,7 +5,9 @@ import type { ScreenId } from '../../screens.ts';
 import type { Actor } from '../audit.ts';
 import { insertRow } from '../crud.ts';
 import { db, type Tx } from '../db/index.ts';
-import { item_units, items } from '../db/schema.ts';
+import { item_units, items, warehouses } from '../db/schema.ts';
+import { confirmIn, storeDoc, type Who } from '../docs/core.ts';
+import { lockPosting } from '../stock/post.ts';
 import { AppError, translateDbError } from '../errors.ts';
 import { insertItem, readItem, readUnit } from '../master/items.ts';
 import { readPartner, storePartner } from '../master/partners.ts';
@@ -77,6 +79,9 @@ export async function parseWorkbook(file: Buffer): Promise<{ sheets: Parsed; err
 const cellText = (cell: unknown) =>
 	cell instanceof Date ? cell.toISOString().slice(0, 10) : String(cell ?? '').trim();
 
+/** 전표의 줄 번호는 엑셀의 행과 다르므로 뺀다. */
+const withoutLine = (message: string) => message.replace(/^\d+번 줄[: ]*/, '');
+
 class Rollback extends Error {}
 
 /**
@@ -95,6 +100,7 @@ export async function importWorkbook(
 
 	try {
 		await db().transaction(async (tx) => {
+			if (sheets.some((s) => s.spec.screen === 'adjust')) await lockPosting(tx);
 			await tx.execute(sql`set constraints all immediate`);
 			const failedCodes = new Set<string>();
 			const attempt = async (spec: SheetSpec, { row, bad }: SheetRow, work: (tx: Tx) => Promise<unknown>) => {
@@ -108,9 +114,9 @@ export async function importWorkbook(
 					const fields = Object.entries(error.fields);
 					const header = (field: string) => spec.columns.find((c) => c.field === field)?.header ?? '';
 					if (fields.length === 0)
-						errors.push({ sheet: spec.name, row, column: '', message: error.message });
+						errors.push({ sheet: spec.name, row, column: '', message: withoutLine(error.message) });
 					for (const [field, message] of fields)
-						errors.push({ sheet: spec.name, row, column: header(field), message });
+						errors.push({ sheet: spec.name, row, column: header(field), message: withoutLine(message) });
 					return false;
 				}
 			};
@@ -162,6 +168,36 @@ export async function importWorkbook(
 				errors.length = before;
 				for (const row of rows) await attempt(bomSheet!.spec, row, (t) => store(t, [row]));
 			}
+
+			// 창고와 날짜마다 승인된 재고 조정 전표를 만든다.
+			const stockSheet = rowsOf('기초재고');
+			const who: Who = { actor, access: { scope: 'write', price: false, confirm: true, approve: true, editOthers: false } };
+			const places = new Map((await tx.select().from(warehouses)).map((w) => [w.code, w.id]));
+			const count = async (t: Tx, rows: SheetRow[]) => {
+				const { doc_date, warehouse_code } = rows[0].values;
+				const warehouse_id = places.get(String(warehouse_code));
+				if (!warehouse_id)
+					throw new AppError('없는 창고입니다.', { warehouse_code: warehouse_code ? `"${warehouse_code}"는 없는 창고코드입니다.` : '창고코드를 입력하세요.' });
+				const lines = rows.flatMap(({ values }) => {
+					const item = known(values.item_code, 'item_code');
+					return item ? [{ item_id: item.id, qty: values.qty, lot_no: values.lot_no, expiry: values.expiry, reason: '기초재고' }] : [];
+				});
+				if (lines.length === 0) return;
+				const doc = await storeDoc(t, who, 'stock_adjust', { doc_date, warehouse_id, remark: '기초재고', lines });
+				await confirmIn(t, who, 'stock_adjust', doc.id, undefined);
+			};
+			const groups = Map.groupBy(stockSheet?.rows ?? [], (r) => `${r.values.doc_date}/${r.values.warehouse_code}`);
+			for (const group of groups.values())
+				for (let i = 0; i < group.length; i += 1000) {
+					const rows = group.slice(i, i + 1000);
+					const before = errors.length;
+					if (!rows.some((r) => r.bad) && (await attempt(stockSheet!.spec, rows[0], (t) => count(t, rows)))) continue;
+					errors.length = before;
+					for (const row of rows) await attempt(stockSheet!.spec, row, (t) => count(t, [row]));
+					// 한 줄씩은 되는데 함께는 안 되면 같은 품목과 로트가 두 번 들어 있는 것이다.
+					if (errors.length === before)
+						errors.push({ sheet: stockSheet!.spec.name, row: rows[0].row, column: '', message: '같은 날짜와 창고에 같은 품목과 로트가 두 번 들어 있습니다.' });
+				}
 			if (errors.length > 0) throw new Rollback();
 		});
 	} catch (problem) {

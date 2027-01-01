@@ -1,4 +1,4 @@
-import type { ScreenId } from './screens.ts';
+import { SCREENS, screenPath, type ScreenId } from './screens.ts';
 
 /** 전표 종류의 유일한 목록. 번호, 권한, 화면, 서버 처리가 함께 쓴다. */
 export type DocKind = {
@@ -91,3 +91,12 @@ export const docKindOf = (screen: string) =>
 export const AUTO_CONFIRM = (DOC_KINDS as readonly DocKind[])
 	.filter((k) => k.auto)
 	.map((k) => ({ id: k.id, name: k.name, ...k.auto! }));
+
+/** 조회 화면의 행에서 전표로 가는 주소. 그 전표 화면을 열 수 없으면 없다. */
+export function docHref(row: Record<string, unknown> | null, screens: readonly string[]): string | undefined {
+	const kind = row && DOC_KINDS.find((k) => k.id === (row.doc_kind ?? ORDER_OF[String(row.no).slice(0, 2)]));
+	if (!kind || !row.doc_id || !screens.includes(kind.screen)) return undefined;
+	const screen = SCREENS.find((s) => s.id === kind.screen)!;
+	return `${screenPath(screen)}?id=${row.doc_id}`;
+}
+const ORDER_OF: Record<string, DocKindId> = Object.fromEntries(DOC_KINDS.map((k) => [k.prefix, k.id]));
