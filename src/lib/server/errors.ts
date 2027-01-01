@@ -29,10 +29,12 @@ const CONSTRAINTS: Record<string, [message: string, field?: string]> = {
 	bom_lines_period_exclude: ['같은 부품의 사용기간이 겹칩니다.', 'start_date'],
 	part_list_lines_period_exclude: ['같은 자재의 사용기간이 겹칩니다.', 'start_date'],
 	part_lists_partner_item_unique: ['이 외주처와 가공 품목의 part list가 이미 있습니다.', 'item_id'],
+	stock_closings_month_unique: ['이미 마감한 달입니다.', 'month'],
+	closings_key_unique: ['이 업체는 이미 그달을 마감했습니다.', 'month'],
 	prices_key_unique: ['같은 적용시작일의 단가가 이미 있습니다.', 'start_date']
 };
 
-type PgError = { code?: string; constraint_name?: string; cause?: unknown };
+type PgError = { code?: string; message?: string; constraint_name?: string; cause?: unknown };
 
 /** DB 제약 오류를 이유가 있는 AppError로 바꾼다. 알 수 없는 오류는 그대로 둔다. */
 export function translateDbError(error: unknown): unknown {
@@ -44,6 +46,8 @@ export function translateDbError(error: unknown): unknown {
 	const known = CONSTRAINTS[pg.constraint_name ?? ''];
 	if (known) return new AppError(known[0], known[1] ? { [known[1]]: known[0] } : {});
 	switch (pg.code) {
+		case 'ME001': // check_stock_closed 트리거
+			return new AppError(`${pg.message}은 월 재고 마감을 한 달이라 재고를 바꿀 수 없습니다.`);
 		case '23505':
 			return new AppError('이미 등록된 값입니다.');
 		case '23503':

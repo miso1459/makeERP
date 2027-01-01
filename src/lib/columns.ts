@@ -37,6 +37,23 @@ export const USER_STATUS = choices({
 export const ACTIVE = choices({ true: ['사용', 'ok'], false: ['사용안함', 'plain'] });
 export const YES_NO = choices({ true: '예', false: '아니오' });
 export const ALLOW = choices({ true: '허용', false: '허용 안 함' });
+export const STOCK_STATE = choices({
+	ok: ['가용', 'ok'],
+	wait: ['검사대기', 'warn'],
+	bad: ['불량', 'bad'],
+	hold: ['출하대기', 'info']
+});
+export const PRICE_KIND = choices({ final: '진단가', provisional: ['가단가', 'warn'] });
+export const DISPOSAL = choices({ scrap: '폐기', pass: ['합격 전환', 'ok'] });
+export const DOC_STATUS = choices({
+	draft: ['작성', 'plain'],
+	waiting: ['검사중', 'warn'],
+	confirmed: ['확정', 'ok'],
+	done: ['완료', 'info'],
+	closed: ['끝냄', 'info'],
+	canceled: ['취소', 'bad']
+});
+export const CLOSING_KIND = choices({ purchase: '자재 매입', subcontract: '외주 매입', sales: '매출' });
 export const TARGET = choices({ true: '대상', false: '대상 아님' });
 
 export const values = (list: readonly Choice[]) => list.map((c) => c.value);

@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
-import { AUTO_CONFIRM, GRADES, MODULES } from '../screens.ts';
+import { AUTO_CONFIRM } from '../doc-kinds.ts';
+import { GRADES, MODULES } from '../screens.ts';
 import { db } from './db/index.ts';
 import { roles, settings, user_roles, users } from './db/schema.ts';
 

@@ -1,19 +1,20 @@
 import { inArray } from 'drizzle-orm';
 import type { Tx } from '../db/index.ts';
-import { items, partners, processes } from '../db/schema.ts';
+import { items, partners, processes, warehouses } from '../db/schema.ts';
 import { AppError } from '../errors.ts';
 
 const LABEL = new Map<unknown, string>([
 	[items, '품목'],
 	[partners, '거래처'],
-	[processes, '공정']
+	[processes, '공정'],
+	[warehouses, '창고']
 ]);
 
 /**
  * 연결할 기준정보를 읽는다. 새로 연결하는 것은 "사용" 상태여야 하고,
  * 이미 연결되어 있던 것(keep)은 사용안함이어도 그대로 둘 수 있다.
  */
-export async function loadRefs<T extends typeof items | typeof partners | typeof processes>(
+export async function loadRefs<T extends typeof items | typeof partners | typeof processes | typeof warehouses>(
 	tx: Tx,
 	table: T,
 	ids: number[],

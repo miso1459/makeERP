@@ -3,9 +3,10 @@ import { CATEGORY, ISSUE_METHOD, LOT_DATE, LOT_MODE, PROCUREMENT, values } from 
 import type { Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save, updateRow } from '../crud.ts';
 import type { Reader, Tx } from '../db/index.ts';
-import { bom_lines, item_processes, item_units, items, part_list_lines, part_lists, prices } from '../db/schema.ts';
+import { bom_lines, doc_lines, item_processes, item_units, items, part_list_lines, part_lists, prices, stock_ledger } from '../db/schema.ts';
 import { AppError, fieldError } from '../errors.ts';
 import { Input } from '../input.ts';
+import { lockPosting } from '../stock/post.ts';
 import { removeMaster } from './codes.ts';
 
 /** 끝의 0을 뺀 소수: 4.040000 → 4.04 */
@@ -108,6 +109,8 @@ export function saveItem(actor: Actor, data: Record<string, unknown>) {
 		readUnit(u, item.fields.unit)
 	);
 	return save(async (tx) => {
+		// 재고를 보고 막는 설정이 있으므로 확정과 차례를 지킨다.
+		await lockPosting(tx);
 		const id = item.id
 			? (await updateItem(tx, actor, item.id, item.version!, item.fields)).id
 			: (await insertItem(tx, actor, item)).id;
@@ -154,6 +157,21 @@ async function updateItem(
 				'unit',
 				'단위환산, BOM, 외주 part list, 단가에서 쓰는 품목은 재고 단위를 바꿀 수 없습니다.'
 			);
+	}
+	if (before.unit !== fields.unit && (await tx.$count(doc_lines, eq(doc_lines.item_id, id))))
+		throw fieldError('unit', '전표에서 쓴 품목은 재고 단위를 바꿀 수 없습니다.');
+	if ((before.lot_mode === 'none') !== (fields.lot_mode === 'none') && (await tx.$count(stock_ledger, eq(stock_ledger.item_id, id))))
+		throw fieldError('lot_mode', '재고가 움직인 적이 있는 품목은 로트 사용 여부를 바꿀 수 없습니다.');
+	if (before.allow_negative && !fields.allow_negative) {
+		const [minus] = (await tx.execute(sql`
+			select w.name, b.date::text as date from (
+				select warehouse_id, date, sum(sum(qty)) over (partition by warehouse_id, lot_id order by date) as balance
+				from stock_ledger where item_id = ${id} and state = 'ok' group by warehouse_id, lot_id, date
+			) b join warehouses w on w.id = b.warehouse_id
+			where b.balance < 0 and b.date >= coalesce((select max(month) + interval '1 month' from stock_closings), '-infinity'::timestamp)
+			order by b.date limit 1
+		`)) as unknown as { name: string; date: string }[];
+		if (minus) throw fieldError('allow_negative', `${minus.date}에 ${minus.name}의 재고가 마이너스라 허용을 끌 수 없습니다.`);
 	}
 	if (before.procurement !== 'buy' && fields.procurement === 'buy') {
 		const used =

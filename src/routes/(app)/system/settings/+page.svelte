@@ -5,7 +5,7 @@
 	import Field from '#lib/components/Field.svelte';
 	import Screen from '#lib/components/Screen.svelte';
 	import { EditForm } from '#lib/form.svelte.ts';
-	import { AUTO_CONFIRM } from '#lib/screens.ts';
+	import { AUTO_CONFIRM } from '#lib/doc-kinds.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();

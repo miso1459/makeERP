@@ -1,0 +1,126 @@
+import { eq, sql } from 'drizzle-orm';
+import { amountOf, divide, fromQty, min, toQty } from '../../qty.ts';
+import { doc_lines } from '../db/schema.ts';
+import { AppError, fieldError } from '../errors.ts';
+import { checkRemaining, findLot, type Context, type Handler, type Line } from './core.ts';
+import { needSource, orderHandler } from './purchase.ts';
+import { listPending } from './quality.ts';
+
+export const sales_order = orderHandler();
+
+/** 출하대기에 남은 이 줄의 로트 */
+async function held(c: Context, line: Line) {
+	const checks = await c.tx.select({ id: doc_lines.id }).from(doc_lines).where(eq(doc_lines.source_line_id, line.id));
+	return c.post.netOf([line.id, ...checks.map((x) => x.id)], 'hold');
+}
+
+export const shipment: Handler = {
+	prepare: (p) => needSource(p, ['sales_order'], '수주'),
+	async confirm(c) {
+		const { tx, doc, post } = c;
+		await checkRemaining(c);
+		const warehouse_id = doc.warehouse_id!;
+		if (doc.status === 'waiting') {
+			for (const line of c.lines) {
+				const item = c.items.get(line.item_id)!;
+				await tx.update(doc_lines).set({ request_qty: line.qty }).where(eq(doc_lines.id, line.id));
+				for (const { lot_id, qty } of await post.allocate(item.id, warehouse_id, toQty(line.base_qty), {
+					prefer: await findLot(tx, item, line.lot_no),
+					exact: true
+				})) {
+					const row = { line_id: line.id, item_id: item.id, warehouse_id, lot_id };
+					await post.add([
+						{ ...row, state: 'ok', qty: -qty },
+						{ ...row, state: 'hold', qty }
+					]);
+				}
+			}
+			return '출하검사를 기다립니다. 검사를 마친 뒤 확정하세요.';
+		}
+		const reserved = c.lines.some((l) => l.request_qty !== null);
+		if (reserved) {
+			const waiting = await listPending(tx, sql`d.id = ${doc.id}`);
+			if (waiting.length)
+				throw new AppError(`출하검사를 마치지 않은 품목이 있습니다: ${[...new Set(waiting.map((w) => w.item_code))].join(', ')}`);
+		}
+		const short: string[] = [];
+		for (const line of c.lines) {
+			const item = c.items.get(line.item_id)!;
+			if (!reserved) {
+				for (const { lot_id, qty } of await post.allocate(item.id, warehouse_id, toQty(line.base_qty), {
+					prefer: await findLot(tx, item, line.lot_no)
+				}))
+					await post.add([{ line_id: line.id, item_id: item.id, warehouse_id, state: 'ok', lot_id, qty: -qty }]);
+				continue;
+			}
+			const lots = await held(c, line);
+			const passed = lots.reduce((sum, l) => sum + l.qty, 0n);
+			for (const { lot_id, qty } of lots)
+				await post.add([{ line_id: line.id, item_id: item.id, warehouse_id, state: 'hold', lot_id, qty: -qty }]);
+			if (passed === toQty(line.base_qty)) continue;
+			short.push(`${item.code} ${fromQty(passed)} ${item.unit}`);
+			const qty = fromQty(divide(passed * 10n ** 6n, toQty(line.factor)));
+			await tx
+				.update(doc_lines)
+				.set({ qty, base_qty: fromQty(passed), amount: line.price === null ? null : amountOf(qty, line.price) })
+				.where(eq(doc_lines.id, line.id));
+		}
+		if (short.length) return `합격한 수량만 출고했습니다: ${short.join(', ')}. 나머지는 수주 잔량에 남습니다.`;
+	},
+	/** 검사 결과는 남긴다. 불합격품은 불량 재고에 두고 합격품만 가용으로 돌아간다. */
+	async canceled({ tx, post, lines }) {
+		const failed = (await tx.execute(sql`
+			select g.line_id, l.source_line_id::int as source, g.item_id::int as item_id, g.warehouse_id::int as warehouse_id, g.lot_id::int as lot_id, sum(g.qty)::text as qty
+			from stock_ledger g join doc_lines l on l.id = g.line_id join docs d on d.id = l.doc_id
+			where d.kind = 'inspection' and g.state = 'hold' and l.source_line_id in ${lines.map((l) => l.id)}
+			group by 1, 2, 3, 4, 5 having sum(g.qty) <> 0
+		`)) as unknown as { source: number; item_id: number; warehouse_id: number; lot_id: number | null; qty: string }[];
+		for (const { source, qty, ...row } of failed)
+			await post.add([
+				{ line_id: source, item_id: row.item_id, warehouse_id: row.warehouse_id, lot_id: row.lot_id, state: 'ok', qty: toQty(qty) },
+				{ line_id: source, item_id: row.item_id, warehouse_id: row.warehouse_id, lot_id: row.lot_id, state: 'hold', qty: -toQty(qty) }
+			]);
+	}
+};
+
+export const sales_return: Handler = {
+	prepare({ lines, sources, items }) {
+		for (const line of lines) {
+			const source = line.source_line_id ? sources.get(line.source_line_id) : undefined;
+			if (source && source.doc.kind !== 'shipment') throw new AppError('출고한 줄만 불러올 수 있습니다.');
+			if (!source && items.get(line.item_id)!.lot_mode !== 'none' && !line.lot_no)
+				throw new AppError(`${line.seq}번 줄: 출고 이력이 없는 반품은 로트번호를 입력하세요.`, { lot_no: '로트번호를 입력하세요.' });
+		}
+	},
+	async confirm(c) {
+		const { tx, doc, post } = c;
+		const sources = await checkRemaining(c);
+		for (const line of c.lines) {
+			const item = c.items.get(line.item_id)!;
+			const row = { line_id: line.id, item_id: item.id, warehouse_id: doc.warehouse_id!, state: 'bad' as const };
+			let left = toQty(line.base_qty);
+			const source = line.source_line_id ? sources.get(line.source_line_id) : undefined;
+			if (source && item.lot_mode !== 'none' && !line.lot_no) {
+				const returns = (await tx.execute(sql`
+					select g.lot_id::int as lot_id, sum(g.qty)::text as qty, max(g.id) as last from stock_ledger g
+					join doc_lines l on l.id = g.line_id join docs d on d.id = l.doc_id
+					where g.item_id = ${item.id} and ((g.line_id = ${source.line.id} and g.state in ('ok', 'hold'))
+						or (l.source_line_id = ${source.line.id} and d.kind = 'sales_return' and g.state = 'bad'))
+					group by g.lot_id having sum(g.qty) < 0 order by max(g.id) desc
+				`)) as unknown as { lot_id: number | null; qty: string }[];
+				for (const used of returns) {
+					if (!used.lot_id || left === 0n) continue;
+					const take = min(left, -toQty(used.qty));
+					await post.add([{ ...row, lot_id: used.lot_id, qty: take }]);
+					left -= take;
+				}
+				if (left > 0n)
+					throw fieldError('lot_no', `${item.code}: 로트 없이 출고한 수량입니다. 반품한 제품의 로트번호를 입력하세요.`);
+				continue;
+			}
+			const lot = item.lot_mode === 'none' ? null : (await post.makeLot(item.id, line)).lot_id;
+			await post.add([{ ...row, lot_id: lot, qty: left }]);
+			await tx.update(doc_lines).set({ lot_id: lot }).where(eq(doc_lines.id, line.id));
+		}
+	}
+};

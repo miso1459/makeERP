@@ -53,7 +53,7 @@
 			<LookupField
 				label="거래처"
 				kind="partners"
-				filter={row.direction === 'sale' ? 'customer' : 'supplier,subcontractor'}
+				filter={row.direction === 'sale' ? 'customer,subcontractor' : 'supplier,subcontractor'}
 				required
 				disabled={fixed}
 				text={row.partner_id ? `${row.partner_code} ${row.partner_name}` : ''}

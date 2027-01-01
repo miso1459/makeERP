@@ -1,4 +1,4 @@
-import { AUTO_CONFIRM } from '../../screens.ts';
+import { AUTO_CONFIRM } from '../../doc-kinds.ts';
 import type { Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save, updateRow } from '../crud.ts';
 import { allowed_networks, settings } from '../db/schema.ts';

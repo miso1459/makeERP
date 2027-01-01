@@ -51,8 +51,8 @@ export function addPrice(actor: Actor, data: Record<string, unknown>) {
 	return save(async (tx) => {
 		const partner = (await loadRefs(tx, partners, [row.partner_id])).get(row.partner_id)!;
 		const item = (await loadRefs(tx, items, [row.item_id])).get(row.item_id)!;
-		if (row.direction === 'sale' && !partner.is_customer)
-			throw fieldError('partner_id', '매출 단가는 고객인 거래처에만 등록합니다.');
+		if (row.direction === 'sale' && !partner.is_customer && !partner.is_subcontractor)
+			throw fieldError('partner_id', '매출 단가는 고객이나, 유상사급을 하는 외주처에만 등록합니다.');
 		if (row.direction === 'purchase' && !partner.is_supplier && !partner.is_subcontractor)
 			throw fieldError('partner_id', '매입 단가는 공급처나 외주처에만 등록합니다.');
 		const units = await tx.select().from(item_units).where(eq(item_units.item_id, item.id));

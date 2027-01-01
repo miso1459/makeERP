@@ -1,6 +1,6 @@
 import { error, type RequestEvent } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { SCREENS, type ModuleId, type ScreenId } from '../screens.ts';
+import { needsPrice, SCREENS, type ModuleId, type ScreenId } from '../screens.ts';
 import type { Reader } from './db/index.ts';
 import { role_screens, roles, user_roles } from './db/schema.ts';
 
@@ -50,8 +50,7 @@ export function combine(grants: Grant[]): Permissions {
 				approve: usable.some((g) => g.can_approve),
 				editOthers: usable.some((g) => g.can_edit_others)
 			};
-			// 단가를 볼 수 없으면 단가 이력 화면 자체를 열 수 없다.
-			if (screen.id === 'prices' && !access.price) access.scope = null;
+			if (needsPrice(screen) && !access.price) access.scope = null;
 			return [screen.id, access];
 		})
 	) as Permissions;

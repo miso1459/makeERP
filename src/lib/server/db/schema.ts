@@ -379,9 +379,13 @@ export const prices = pgTable(
 		unit: text().notNull(),
 		direction: text().notNull(),
 		start_date: date({ mode: 'string' }).notNull(),
-		price: numeric({ precision: 18, scale: 4 }).notNull()
+		price: numeric({ precision: 18, scale: 4 }).notNull(),
+		/** 이 단가를 만든 전표 줄과, 그때 바뀌기 전 단가. 승인을 취소할 때 되돌린다. */
+		source_line_id: ref().references((): AnyPgColumn => doc_lines.id),
+		prev_price: numeric({ precision: 18, scale: 4 })
 	},
 	(t) => [
+		index('prices_source_index').on(t.source_line_id),
 		unique('prices_key_unique').on(
 			t.partner_id,
 			t.item_id,
@@ -391,6 +395,237 @@ export const prices = pgTable(
 		),
 		oneOf('prices_direction_check', t.direction, ['purchase', 'sale']),
 		check('prices_price_check', sql`${t.price} >= 0`)
+	]
+);
+
+// ── 전표 ─────────────────────────────────────────────
+
+const qty = () => numeric({ precision: 18, scale: 6 });
+const money = () => numeric({ precision: 18, scale: 0 });
+const day = () => date({ mode: 'string' });
+
+/** 모든 전표의 머리글. 종류(kind)는 doc-kinds.ts에 있다. */
+export const docs = pgTable(
+	'docs',
+	{
+		...editable(),
+		kind: text().notNull(),
+		no: text().notNull().unique(),
+		doc_date: day().notNull(),
+		status: text().notNull().default('draft'),
+		partner_id: ref().references(() => partners.id),
+		warehouse_id: ref().references(() => warehouses.id),
+		to_warehouse_id: ref().references(() => warehouses.id),
+		/** 잔량이 남았지만 관리자가 끝냄 */
+		is_closed: boolean().notNull().default(false),
+		copied_from: ref().references((): AnyPgColumn => docs.id),
+		confirmed_by: ref().references(() => users.id),
+		confirmed_at: at()
+	},
+	(t) => [
+		index('docs_kind_index').on(t.kind, t.doc_date),
+		oneOf('docs_status_check', t.status, ['draft', 'waiting', 'confirmed', 'canceled'])
+	]
+);
+
+export const doc_lines = pgTable(
+	'doc_lines',
+	{
+		...editable(),
+		doc_id: ref()
+			.notNull()
+			.references(() => docs.id, { onDelete: 'cascade' }),
+		seq: integer().notNull(),
+		item_id: ref()
+			.notNull()
+			.references(() => items.id),
+		/** 전표 단위 수량. 조정과 실사는 조정 후 수량, 실적은 양품, 검사는 합격 */
+		qty: qty().notNull(),
+		bad_qty: qty(),
+		/** 출하검사를 요청할 때의 수량 */
+		request_qty: qty(),
+		unit: text().notNull(),
+		factor: qty().notNull().default('1'),
+		/** 재고 단위 수량 */
+		base_qty: qty().notNull(),
+		price: numeric({ precision: 18, scale: 4 }),
+		price_kind: text(),
+		amount: money(),
+		due_date: day(),
+		/** 불러온 전표의 줄: 입고 → 발주, 반품 → 입고, 실적 → 제조오더, 검사 → 입고·실적·출고 */
+		source_line_id: ref().references((): AnyPgColumn => doc_lines.id),
+		part_id: ref().references((): AnyPgColumn => order_parts.id),
+		step_id: ref().references((): AnyPgColumn => order_steps.id),
+		stock_state: text(),
+		lot_id: ref().references(() => lots.id),
+		lot_no: text().notNull().default(''),
+		/** 공정 실적에서 부품마다 고른 로트: { 품목 id: 로트 id } */
+		lot_picks: jsonb().$type<Record<string, number>>(),
+		vendor_lot: text().notNull().default(''),
+		expiry: day(),
+		system_qty: qty(),
+		supply: text(),
+		disposal: text(),
+		defect_type_id: ref().references(() => defect_types.id),
+		reason: text().notNull().default(''),
+		/** 외주 반품 때 무상 자재를 되돌렸는지 */
+		return_free: boolean(),
+		closing_id: ref().references((): AnyPgColumn => closings.id)
+	},
+	(t) => [
+		index('doc_lines_doc_index').on(t.doc_id),
+		index('doc_lines_item_index').on(t.item_id),
+		index('doc_lines_source_index').on(t.source_line_id),
+		index('doc_lines_part_index').on(t.part_id),
+		index('doc_lines_closing_index').on(t.closing_id),
+		oneOf('doc_lines_price_kind_check', t.price_kind, ['final', 'provisional']),
+		oneOf('doc_lines_stock_state_check', t.stock_state, ['ok', 'bad']),
+		oneOf('doc_lines_supply_check', t.supply, ['free', 'paid']),
+		oneOf('doc_lines_disposal_check', t.disposal, ['scrap', 'pass']),
+		check('doc_lines_qty_check', sql`${t.qty} >= 0 and ${t.base_qty} >= 0 and ${t.bad_qty} >= 0`),
+		check('doc_lines_price_check', sql`${t.price} >= 0`)
+	]
+);
+
+/** 제조오더를 확정할 때 저장하는 공정. process_id가 없으면 "생성공정"이다. */
+export const order_steps = pgTable(
+	'order_steps',
+	{
+		id: id(),
+		line_id: ref()
+			.notNull()
+			.references((): AnyPgColumn => doc_lines.id),
+		seq: integer().notNull(),
+		process_id: ref().references(() => processes.id),
+		name: text().notNull(),
+		inspect: boolean().notNull().default(false)
+	},
+	(t) => [index('order_steps_line_index').on(t.line_id)]
+);
+
+/** 제조오더의 부품 사용량과 외주 발주의 사급대상 */
+export const order_parts = pgTable(
+	'order_parts',
+	{
+		id: id(),
+		line_id: ref()
+			.notNull()
+			.references((): AnyPgColumn => doc_lines.id),
+		step_id: ref().references(() => order_steps.id),
+		item_id: ref()
+			.notNull()
+			.references(() => items.id),
+		/** 생산품 재고 단위 1에 드는 실소요량 */
+		unit_qty: numeric({ precision: 24, scale: 10 }).notNull(),
+		supply: text(),
+		price: numeric({ precision: 18, scale: 4 })
+	},
+	(t) => [index('order_parts_line_index').on(t.line_id)]
+);
+
+// ── 재고 ─────────────────────────────────────────────
+
+export const lots = pgTable(
+	'lots',
+	{
+		id: id(),
+		item_id: ref()
+			.notNull()
+			.references(() => items.id),
+		lot_no: text().notNull(),
+		made_date: day().notNull(),
+		expiry: day(),
+		created_at: at().notNull().defaultNow()
+	},
+	(t) => [unique('lots_item_lot_no_unique').on(t.item_id, t.lot_no)]
+);
+
+/** 수불. 고치거나 지울 수 없고, 넣으면 트리거가 stock을 바꾼다. */
+export const stock_ledger = pgTable(
+	'stock_ledger',
+	{
+		id: id(),
+		date: day().notNull(),
+		item_id: ref()
+			.notNull()
+			.references(() => items.id),
+		warehouse_id: ref()
+			.notNull()
+			.references(() => warehouses.id),
+		/** ok 가용, wait 검사대기, bad 불량, hold 출하대기 */
+		state: text().notNull(),
+		lot_id: ref().references(() => lots.id),
+		qty: qty().notNull(),
+		doc_id: ref()
+			.notNull()
+			.references(() => docs.id),
+		line_id: ref().references(() => doc_lines.id),
+		/** 취소: 되돌린 수불 */
+		reverses: ref()
+			.unique('stock_ledger_reverses_unique')
+			.references((): AnyPgColumn => stock_ledger.id),
+		/** 상계: 메운 미지정 차감 수불과 쓴 로트 */
+		offset_of: ref().references((): AnyPgColumn => stock_ledger.id),
+		offset_lot_id: ref().references(() => lots.id),
+		created_by: ref().references(() => users.id),
+		created_at: at().notNull().defaultNow()
+	},
+	(t) => [
+		index('stock_ledger_key_index').on(t.item_id, t.warehouse_id, t.state, t.lot_id, t.date),
+		index('stock_ledger_doc_index').on(t.doc_id),
+		index('stock_ledger_line_index').on(t.line_id),
+		index('stock_ledger_offset_index').on(t.offset_of),
+		index('stock_ledger_date_index').on(t.date),
+		oneOf('stock_ledger_state_check', t.state, ['ok', 'wait', 'bad', 'hold']),
+		check('stock_ledger_qty_check', sql`${t.qty} <> 0`)
+	]
+);
+
+/** 현재고. 트리거만 바꾼다. */
+export const stock = pgTable(
+	'stock',
+	{
+		item_id: ref()
+			.notNull()
+			.references(() => items.id),
+		warehouse_id: ref()
+			.notNull()
+			.references(() => warehouses.id),
+		state: text().notNull(),
+		lot_id: ref().references(() => lots.id),
+		qty: qty().notNull()
+	},
+	(t) => [
+		unique('stock_key_unique').on(t.item_id, t.warehouse_id, t.state, t.lot_id).nullsNotDistinct()
+	]
+);
+
+/** 월 재고 마감. 취소하면 행을 지운다. */
+export const stock_closings = pgTable('stock_closings', {
+	...editable(),
+	month: day().notNull().unique()
+});
+
+/** 매입·매출 마감. 취소하면 행을 지운다. */
+export const closings = pgTable(
+	'closings',
+	{
+		...editable(),
+		kind: text().notNull(),
+		partner_id: ref()
+			.notNull()
+			.references(() => partners.id),
+		month: day().notNull(),
+		in_amount: money().notNull(),
+		return_amount: money().notNull(),
+		paid_amount: money().notNull(),
+		carry_in: money().notNull(),
+		amount: money().notNull(),
+		carry_out: money().notNull()
+	},
+	(t) => [
+		unique('closings_key_unique').on(t.kind, t.partner_id, t.month),
+		oneOf('closings_kind_check', t.kind, ['purchase', 'subcontract', 'sales'])
 	]
 );
 

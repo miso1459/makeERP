@@ -166,8 +166,8 @@ export async function seedDemo(): Promise<boolean> {
 		['S-002', 'RM-206', 'SET', 'purchase', '4500'],
 		['S-002', 'SM-306', 'BOX', 'purchase', '25000'],
 		['O-001', 'SA-120', 'EA', 'purchase', '28000'],
-		['O-001', 'SM-303', 'KG', 'purchase', '5200'],
-		['O-001', 'SM-304', 'KG', 'purchase', '9800']
+		['O-001', 'SM-303', 'KG', 'sale', '5200'],
+		['O-001', 'SM-304', 'KG', 'sale', '9800']
 	])
 		await addPrice(actor, {
 			partner_id: partnerId(partner),
