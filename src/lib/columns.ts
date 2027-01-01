@@ -1,0 +1,176 @@
+/** 그리드와 엑셀 내보내기가 함께 쓰는 열 정의 */
+export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'plain';
+export type Choice = { value: string; label: string; tone?: Tone };
+export type Col = {
+	field: string;
+	header: string;
+	width?: number;
+	align?: 'left' | 'center' | 'right';
+	/** number는 오른쪽 정렬하고 엑셀에서 숫자로 쓴다. */
+	type?: 'text' | 'number' | 'date' | 'datetime' | 'bool';
+	/** 저장된 값을 화면 이름으로 바꾼다. */
+	choices?: readonly Choice[];
+	/** 그리드에서 고칠 수 있는 열. 함수면 행마다 정한다. */
+	edit?: boolean | ((row: Record<string, unknown>) => boolean);
+	required?: boolean;
+};
+
+const choices = (pairs: Record<string, string | [string, Tone]>): Choice[] =>
+	Object.entries(pairs).map(([value, v]) =>
+		typeof v === 'string' ? { value, label: v } : { value, label: v[0], tone: v[1] }
+	);
+
+export const CATEGORY = choices({ product: '제품', semi: '반제품', raw: '원자재', sub: '부자재' });
+export const PROCUREMENT = choices({ buy: '구매', make: '생산', outsource: '외주' });
+export const ISSUE_METHOD = choices({ by_process: '공정별 지정', first: '최초 공정', last: '최후 공정' });
+export const LOT_MODE = choices({ none: '사용안함', auto: '자동', manual: '수동' });
+export const LOT_DATE = choices({ YYYYMMDD: 'YYYYMMDD', YYMMDD: 'YYMMDD' });
+export const SUPPLY = choices({ free: '무상', paid: ['유상', 'warn'] });
+export const DIRECTION = choices({ purchase: '매입', sale: '매출' });
+export const WAREHOUSE_KIND = choices({ own: '자사', subcontractor: ['외주처', 'info'] });
+export const USER_KIND = choices({ internal: '내부', external: '외부' });
+export const USER_STATUS = choices({
+	pending: ['권한 대기', 'warn'],
+	active: ['사용', 'ok'],
+	suspended: ['중지', 'plain']
+});
+export const ACTIVE = choices({ true: ['사용', 'ok'], false: ['사용안함', 'plain'] });
+export const YES_NO = choices({ true: '예', false: '아니오' });
+export const ALLOW = choices({ true: '허용', false: '허용 안 함' });
+export const TARGET = choices({ true: '대상', false: '대상 아님' });
+
+export const values = (list: readonly Choice[]) => list.map((c) => c.value);
+export const labelOf = (list: readonly Choice[], value: unknown) =>
+	value === null || value === undefined || value === ''
+		? ''
+		: (list.find((c) => c.value === String(value))?.label ?? String(value));
+
+const activeCol: Col = { field: 'is_active', header: '사용여부', width: 105, align: 'center', choices: ACTIVE };
+const remarkCol: Col = { field: 'remark', header: '비고', width: 160 };
+
+/** 화면별 목록 열. 엑셀 내보내기도 이 열을 그대로 쓴다. */
+export const LIST_COLUMNS = {
+	items: [
+		{ field: 'code', header: '품목코드', width: 130 },
+		{ field: 'name', header: '품목명', width: 220 },
+		{ field: 'spec', header: '규격', width: 150 },
+		{ field: 'category', header: '품목구분', width: 105, align: 'center', choices: CATEGORY },
+		{ field: 'unit', header: '단위', width: 80, align: 'center' },
+		{ field: 'procurement', header: '조달구분', width: 105, align: 'center', choices: PROCUREMENT },
+		{ field: 'issue_method', header: '자재 사용 방식', width: 135, align: 'center', choices: ISSUE_METHOD },
+		{ field: 'allow_negative', header: '마이너스 재고', width: 130, align: 'center', choices: ALLOW },
+		{ field: 'lot_mode', header: '로트 관리', width: 105, align: 'center', choices: LOT_MODE },
+		{ field: 'safety_stock', header: '안전재고', width: 105, type: 'number' },
+		activeCol,
+		remarkCol
+	],
+	partners: [
+		{ field: 'code', header: '거래처코드', width: 130 },
+		{ field: 'name', header: '거래처명', width: 220 },
+		{ field: 'biz_no', header: '사업자번호', width: 130 },
+		{ field: 'is_customer', header: '고객', width: 80, align: 'center', choices: YES_NO },
+		{ field: 'is_supplier', header: '공급처', width: 90, align: 'center', choices: YES_NO },
+		{ field: 'is_subcontractor', header: '외주처', width: 90, align: 'center', choices: YES_NO },
+		{ field: 'no_return_free', header: '무상 자재 되돌리지 않음', width: 190, align: 'center', choices: YES_NO },
+		activeCol,
+		remarkCol
+	],
+	warehouses: [
+		{ field: 'code', header: '창고코드', width: 130 },
+		{ field: 'name', header: '창고명', width: 220 },
+		{ field: 'kind', header: '유형', width: 90, align: 'center', choices: WAREHOUSE_KIND },
+		{ field: 'partner_name', header: '외주처', width: 200 },
+		activeCol,
+		remarkCol
+	],
+	processes: [
+		{ field: 'code', header: '공정코드', width: 130 },
+		{ field: 'name', header: '공정명', width: 240 },
+		activeCol,
+		remarkCol
+	],
+	defects: [
+		{ field: 'code', header: '불량코드', width: 130 },
+		{ field: 'name', header: '불량명', width: 240 },
+		activeCol,
+		remarkCol
+	],
+	company: [
+		{ field: 'name', header: '회사명', width: 200 },
+		{ field: 'biz_no', header: '사업자번호', width: 130 },
+		{ field: 'ceo', header: '대표자', width: 110 },
+		{ field: 'address', header: '주소', width: 300 },
+		{ field: 'phone', header: '연락처', width: 130 }
+	],
+	routing: [
+		{ field: 'item_code', header: '생산품코드', width: 130 },
+		{ field: 'item_name', header: '생산품명', width: 200 },
+		{ field: 'seq', header: '순서', width: 80, type: 'number' },
+		{ field: 'process_code', header: '공정코드', width: 110 },
+		{ field: 'process_name', header: '공정명', width: 160 },
+		{ field: 'inspect', header: '공정검사', width: 105, align: 'center', choices: TARGET },
+		remarkCol
+	],
+	bom: [
+		{ field: 'parent_code', header: '생산품코드', width: 130 },
+		{ field: 'parent_name', header: '생산품명', width: 200 },
+		{ field: 'child_code', header: '부품코드', width: 130 },
+		{ field: 'child_name', header: '부품명', width: 200 },
+		{ field: 'qty', header: '소요량', width: 105, type: 'number' },
+		{ field: 'loss_pct', header: '로스율(%)', width: 105, type: 'number' },
+		{ field: 'real_qty', header: '실소요량', width: 105, type: 'number' },
+		{ field: 'unit', header: '단위', width: 80, align: 'center' },
+		{ field: 'supply', header: '사급구분', width: 105, align: 'center', choices: SUPPLY },
+		{ field: 'process_name', header: '사용 공정', width: 120 },
+		{ field: 'start_date', header: '사용시작일', width: 125, type: 'date', align: 'center' },
+		{ field: 'end_date', header: '사용종료일', width: 125, type: 'date', align: 'center' },
+		activeCol,
+		remarkCol
+	],
+	'part-lists': [
+		{ field: 'partner_code', header: '외주처코드', width: 120 },
+		{ field: 'partner_name', header: '외주처', width: 180 },
+		{ field: 'item_code', header: '가공 품목코드', width: 130 },
+		{ field: 'item_name', header: '가공 품목명', width: 200 },
+		{ field: 'child_code', header: '자재코드', width: 130 },
+		{ field: 'child_name', header: '자재명', width: 200 },
+		{ field: 'qty', header: '소요량', width: 105, type: 'number' },
+		{ field: 'loss_pct', header: '로스율(%)', width: 105, type: 'number' },
+		{ field: 'real_qty', header: '실소요량', width: 105, type: 'number' },
+		{ field: 'unit', header: '단위', width: 80, align: 'center' },
+		{ field: 'supply', header: '사급구분', width: 105, align: 'center', choices: SUPPLY },
+		{ field: 'start_date', header: '사용시작일', width: 125, type: 'date', align: 'center' },
+		{ field: 'end_date', header: '사용종료일', width: 125, type: 'date', align: 'center' }
+	],
+	prices: [
+		{ field: 'direction', header: '거래구분', width: 105, align: 'center', choices: DIRECTION },
+		{ field: 'partner_code', header: '거래처코드', width: 120 },
+		{ field: 'partner_name', header: '거래처', width: 180 },
+		{ field: 'item_code', header: '품목코드', width: 130 },
+		{ field: 'item_name', header: '품목명', width: 200 },
+		{ field: 'unit', header: '단위', width: 80, align: 'center' },
+		{ field: 'start_date', header: '적용시작일', width: 125, type: 'date', align: 'center' },
+		{ field: 'end_date', header: '적용종료일', width: 125, type: 'date', align: 'center' },
+		{ field: 'price', header: '단가', width: 110, type: 'number' },
+		remarkCol
+	],
+	users: [
+		{ field: 'name', header: '이름', width: 130 },
+		{ field: 'email', header: '구글 계정', width: 220 },
+		{ field: 'kind', header: '구분', width: 80, align: 'center', choices: USER_KIND },
+		{ field: 'role_names', header: '권한', width: 320 },
+		{ field: 'status', header: '상태', width: 100, align: 'center', choices: USER_STATUS },
+		{ field: 'last_login_at', header: '최근 로그인', width: 150, type: 'datetime', align: 'center' }
+	],
+	roles: [
+		{ field: 'name', header: '권한명', width: 190 },
+		{ field: 'module_name', header: '모듈', width: 90, align: 'center' },
+		{ field: 'kind', header: '구분', width: 80, align: 'center', choices: choices({ basic: '기본', extra: ['추가', 'info'] }) },
+		{ field: 'scope_name', header: '범위', width: 110, align: 'center' },
+		{ field: 'can_price', header: '단가와 금액', width: 120, align: 'center', choices: choices({ true: '표시', false: '표시 안 함' }) },
+		{ field: 'can_confirm', header: '확정', width: 80, align: 'center', choices: choices({ true: '가능', false: '불가' }) },
+		{ field: 'can_approve', header: '승인과 마감', width: 120, align: 'center', choices: choices({ true: '가능', false: '불가' }) },
+		{ field: 'can_edit_others', header: '다른 사람 전표 수정', width: 165, align: 'center', choices: choices({ true: '가능', false: '불가' }) },
+		{ field: 'user_count', header: '사용자 수', width: 120, type: 'number' }
+	]
+} satisfies Record<string, Col[]>;

@@ -1,0 +1,41 @@
+import { fail, type RequestEvent } from '@sveltejs/kit';
+import type { ScreenId } from '../screens.ts';
+import type { Actor } from './audit.ts';
+import { AppError, translateDbError } from './errors.ts';
+import { requireScreen, type ScreenAccess, type Scope } from './permissions.ts';
+
+/**
+ * 모든 화면의 form action. 화면 권한을 검사하고 `json` 입력을 읽어 일을 시킨다.
+ * 사용자에게 알릴 오류는 { message, fields }로 돌려준다.
+ */
+export function screenAction<R>(
+	screen: ScreenId,
+	scope: Scope,
+	work: (
+		input: Record<string, unknown>,
+		context: { actor: Actor; access: ScreenAccess; event: RequestEvent }
+	) => Promise<R>
+) {
+	return async (event: RequestEvent) => {
+		const access = requireScreen(event, screen, scope);
+		const actor: Actor = { userId: event.locals.user!.id, source: 'web' };
+		try {
+			const input = parseJson((await event.request.formData()).get('json'));
+			return { result: await work(input, { actor, access, event }) };
+		} catch (problem) {
+			const error = translateDbError(problem);
+			if (!(error instanceof AppError)) throw problem;
+			return fail(error.status, { message: error.message, fields: error.fields });
+		}
+	};
+}
+
+function parseJson(text: unknown): Record<string, unknown> {
+	try {
+		const value = JSON.parse(String(text));
+		if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+	} catch {
+		// 아래에서 알린다.
+	}
+	throw new AppError('보낸 내용을 읽을 수 없습니다.');
+}

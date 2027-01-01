@@ -1,0 +1,164 @@
+<script lang="ts" module>
+	export type GridRow = Record<string, unknown>;
+</script>
+
+<script lang="ts">
+	import { renderComponent, SvGrid, type GridColumns } from '@svgrid/grid';
+	import { labelOf, type Col } from '#lib/columns.ts';
+	import { gridText } from '#lib/grid-locale.ts';
+	import Badge from './Badge.svelte';
+
+	let {
+		rows,
+		columns,
+		rowKey = 'id',
+		selected = null,
+		onselect,
+		onedit,
+		height = 320,
+		filter = true,
+		paged = false,
+		label,
+		empty = '표시할 데이터가 없습니다.'
+	}: {
+		rows: GridRow[];
+		columns: readonly Col[];
+		rowKey?: string;
+		/** 강조할 행의 키 */
+		selected?: unknown;
+		onselect?: (row: GridRow) => void;
+		/** 셀을 고쳤을 때. 부모가 rows를 바꿔야 반영된다. */
+		onedit?: (key: unknown, field: string, value: unknown) => void;
+		height?: number | string;
+		filter?: boolean;
+		paged?: boolean;
+		label: string;
+		empty?: string;
+	} = $props();
+
+	const canEdit = (col: Col, row: GridRow) =>
+		!!onedit && (typeof col.edit === 'function' ? col.edit(row) : !!col.edit);
+
+	/** 그리드에는 화면 이름으로 바꾼 사본을 준다. 그래야 필터와 정렬이 보이는 글자대로 된다. */
+	const display = (col: Col, value: unknown) => {
+		if (value === null || value === undefined) return '';
+		if (col.choices) return labelOf(col.choices, value);
+		if (col.type === 'datetime') return formatTime(value as Date | string);
+		return value;
+	};
+	const formatTime = (value: Date | string) =>
+		new Intl.DateTimeFormat('sv-SE', {
+			timeZone: 'Asia/Seoul',
+			dateStyle: 'short',
+			timeStyle: 'short'
+		}).format(new Date(value));
+	const formatNumber = (value: unknown) => {
+		const [whole, fraction] = String(value ?? '').split('.');
+		return whole.replace(/\B(?=(\d{3})+$)/g, ',') + (fraction ? `.${fraction}` : '');
+	};
+
+	const source = $derived(new Map(rows.map((row) => [String(row[rowKey]), row])));
+	const data = $derived(
+		rows.map(
+			(row): Shown => ({
+				...Object.fromEntries(columns.map((col) => [col.field, display(col, row[col.field])])),
+				__key: String(row[rowKey])
+			})
+		)
+	);
+	type Shown = { __key: string; [field: string]: unknown };
+	const original = (row: Shown) => source.get(row.__key) ?? {};
+
+	const gridColumns: GridColumns<Shown> = $derived(
+		columns.map((col) => ({
+			field: col.field,
+			header: col.required ? `${col.header} *` : col.header,
+			width: col.width ?? 120,
+			align: col.align ?? (col.type === 'number' ? 'right' : 'left'),
+			editable: (ctx) => canEdit(col, original(ctx.row.original)),
+			cellDataType: col.type === 'number' ? 'number' : 'text',
+			editorType: col.choices ? 'select' : col.type === 'date' ? 'date-native' : 'text',
+			...(col.choices && { editorOptions: col.choices.map((c) => c.label) }),
+			...(col.type === 'number' && { formatter: ({ value }) => formatNumber(value) }),
+			...(col.choices?.some((c) => c.tone) && {
+				cell: (ctx) => {
+					const text = String(ctx.getValue() ?? '');
+					const tone = col.choices!.find((c) => c.label === text)?.tone;
+					return renderComponent(Badge, { label: text, tone });
+				}
+			}),
+			...(onedit && {
+				cellClass: (ctx) => (canEdit(col, original(ctx.row.original)) ? 'cell-edit' : '')
+			})
+		}))
+	);
+
+	function edited(event: { columnId: string; newValue: unknown; row: Shown }) {
+		const col = columns.find((c) => c.field === event.columnId);
+		if (!col || !onedit) return;
+		const text = String(event.newValue ?? '').trim();
+		const value = col.choices
+			? (col.choices.find((c) => c.label === text)?.value ?? '')
+			: col.type === 'date'
+				? text.slice(0, 10)
+				: text;
+		onedit(original(event.row)[rowKey], col.field, value);
+	}
+</script>
+
+<div class="erp-grid" style:height={typeof height === 'number' ? `${height}px` : height}>
+	<SvGrid
+		{data}
+		columns={gridColumns}
+		gridLabel={label}
+		localization={{ text: gridText }}
+		getRowId={(row: Shown) => row.__key}
+		sortable
+		filterable={filter}
+		filterMode={filter ? 'row' : 'none'}
+		editable={!!onedit}
+		enableInlineEditing={!!onedit}
+		selectionMode="cell"
+		moveCells={false}
+		pageable={paged}
+		pageSize={50}
+		pageSizeOptions={[50, 100, 300]}
+		rowHeight={28}
+		containerHeight="100%"
+		columnResize
+		columnVirtualization={false}
+		showRowNumbers
+		rowNumberWidth={44}
+		zebraRows
+		emptyMessage={empty}
+		rowClass={({ row }: { row: Shown }) => (row.__key === String(selected) ? 'row-on' : '')}
+		onRowClick={({ row }: { row: Shown }) => onselect?.(original(row))}
+		onCellValueChange={edited}
+	/>
+</div>
+
+<style>
+	.erp-grid {
+		overflow: hidden;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		--sg-bg: var(--bg);
+		--sg-fg: var(--fg);
+		--sg-muted: var(--muted);
+		--sg-border: var(--line);
+		--sg-header-bg: var(--panel);
+		--sg-header-fg: var(--muted);
+		--sg-row-alt-bg: var(--panel);
+		--sg-font: var(--font-sans);
+	}
+	.erp-grid :global(.row-on td) {
+		background: var(--selected) !important;
+		font-weight: 600;
+	}
+	.erp-grid :global(.sv-grid-filter-row-control input::placeholder) {
+		color: transparent;
+	}
+	.erp-grid :global(td.cell-edit) {
+		background: color-mix(in oklab, var(--info-bg) 35%, var(--bg));
+	}
+</style>
