@@ -54,7 +54,7 @@ export async function listRequirements(reader: Reader, data: Record<string, unkn
 	const items = new Map(
 		(
 			(await reader.execute(sql`
-				select i.id::int as id, i.code, i.name, i.unit, i.procurement, coalesce((select sum(s.qty) from stock s where s.item_id = i.id and s.state = 'ok'), 0)::text as ok,
+				select i.id::int as id, i.code, i.name, i.unit, i.procurement, coalesce((select sum(s.qty) from free_stock s where s.item_id = i.id), 0)::text as ok,
 					coalesce((select sum(${LEFT_SQL}) from doc_lines l join docs d on d.id = l.doc_id where l.item_id = i.id and d.status = 'confirmed' and not d.is_closed
 						and d.kind in ('purchase_order', 'subcontract_order') and ${LEFT_SQL} > 0), 0)::text as incoming
 				from items i

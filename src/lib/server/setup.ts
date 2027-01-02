@@ -23,7 +23,7 @@ export async function seedBase() {
 
 		await tx
 			.insert(settings)
-			.values({ auto_confirm: Object.fromEntries(AUTO_CONFIRM.map((a) => [a.id, a.on])) })
+			.values({ auto_confirm: Object.fromEntries(AUTO_CONFIRM.map((a) => [a.id, true])) })
 			.onConflictDoNothing();
 
 		const [exists] = await tx.select().from(users).where(eq(users.is_test, true));

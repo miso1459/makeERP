@@ -3,7 +3,6 @@ import { toQty } from '../../qty.ts';
 import type { Reader } from '../db/index.ts';
 import { doc_lines } from '../db/schema.ts';
 import { AppError } from '../errors.ts';
-import { openDay } from '../stock/post.ts';
 import { findLot, type Handler } from './core.ts';
 import { checkSteps } from './production.ts';
 
@@ -12,6 +11,7 @@ export type Pending = {
 	kind: 'in' | 'process' | 'final' | 'ship';
 	doc_id: number;
 	no: string;
+	/** 검사요청일 */
 	doc_date: string;
 	partner_name: string | null;
 	item_id: number;
@@ -34,14 +34,9 @@ export const listPending = (reader: Reader, only?: SQL, mine = 0) =>
 				g.item_id, g.warehouse_id, g.state, g.lot_id, sum(g.qty) as qty
 			from stock_ledger g join doc_lines l on l.id = g.line_id join docs d on d.id = l.doc_id
 			where g.state in ('wait', 'hold') group by 1, 2, 3, 4, 5
-		), passed as (
-			select l.source_line_id as line_id, l.lot_id, sum(l.qty) as qty from doc_lines l join docs d on d.id = l.doc_id
-			where d.kind = 'inspection' and d.status = 'confirmed' and d.id <> ${mine} group by 1, 2
 		), pending as (
-			select m.line_id, m.warehouse_id, m.lot_id,
-				m.qty - case when m.state = 'hold' then coalesce(p.qty, 0) else 0 end as qty
+			select m.line_id, m.warehouse_id, m.lot_id, m.qty
 			from moved m join items i on i.id = m.item_id
-			left join passed p on p.line_id = m.line_id and p.lot_id is not distinct from m.lot_id
 			where m.state = 'wait' or i.inspect_ship
 			union all
 			select l.id, null, null, l.qty - coalesce((select sum(c.qty + coalesce(c.bad_qty, 0)) from doc_lines c join docs cd on cd.id = c.doc_id
@@ -87,26 +82,16 @@ export const inspection: Handler = {
 					{ qty: '대기 수량을 넘었습니다.' }
 				);
 			if (target.doc_date > doc.doc_date)
-				throw new AppError(`${target.no}의 날짜(${target.doc_date})보다 빠른 날짜로는 검사할 수 없습니다.`);
+				throw new AppError(`${target.no}의 검사요청일(${target.doc_date})보다 빠른 날로는 검사를 확정할 수 없습니다.`);
 			await tx.update(doc_lines).set({ lot_id: target.lot_id, lot_no: target.lot_no ?? '' }).where(eq(doc_lines.id, line.id));
 			if (target.kind === 'process') continue;
 			const row = { line_id: line.id, item_id: item.id, warehouse_id: target.warehouse_id!, lot_id: target.lot_id };
-			if (target.kind === 'ship') {
-				// 수불 날짜는 출고일이다. 그래야 출고일에 출하대기가 모자라지 않는다. 그달을 마감했으면 검사일이다.
-				const open = await openDay(tx);
-				await post.add(
-					[
-						{ ...row, state: 'hold', qty: -fail },
-						{ ...row, state: 'bad', qty: fail }
-					],
-					open && target.doc_date < open ? doc.doc_date : target.doc_date
-				);
-			} else
-				await post.add([
-					{ ...row, state: 'wait', qty: -(pass + fail) },
-					{ ...row, state: 'ok', qty: pass },
-					{ ...row, state: 'bad', qty: fail }
-				]);
+			// 수불은 검사확정일에 쌓는다. 출하검사를 기다리는 제품은 출하대기, 나머지는 검사대기에 있다.
+			await post.add([
+				{ ...row, state: target.kind === 'ship' ? 'hold' : 'wait', qty: -(pass + fail) },
+				{ ...row, state: 'ok', qty: pass },
+				{ ...row, state: 'bad', qty: fail }
+			]);
 		}
 	},
 	async cancel({ tx, lines }) {

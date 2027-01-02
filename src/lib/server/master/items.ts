@@ -166,7 +166,7 @@ async function updateItem(
 		const [minus] = (await tx.execute(sql`
 			select w.name, b.date::text as date from (
 				select warehouse_id, date, sum(sum(qty)) over (partition by warehouse_id, lot_id order by date) as balance
-				from stock_ledger where item_id = ${id} and state = 'ok' group by warehouse_id, lot_id, date
+				from stock_ledger where item_id = ${id} and state = 'ok' and id not in (select id from stock_kept) group by warehouse_id, lot_id, date
 			) b join warehouses w on w.id = b.warehouse_id
 			where b.balance < 0 and b.date >= coalesce((select max(month) + interval '1 month' from stock_closings), '-infinity'::timestamp)
 			order by b.date limit 1

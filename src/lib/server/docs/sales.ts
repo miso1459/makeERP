@@ -10,21 +10,23 @@ import { listPending } from './quality.ts';
 
 export const sales_order = orderHandler();
 
-/** 출하대기에 남은 이 줄의 로트 */
+/** 이 줄의 몫으로 잡아 둔 재고. 검사하지 않은 것은 출하대기에, 합격한 것은 가용에 있다. */
 async function held(c: Context, line: Line) {
-	const checks = await c.tx.select({ id: doc_lines.id }).from(doc_lines).where(eq(doc_lines.source_line_id, line.id));
-	return c.post.netOf([line.id, ...checks.map((x) => x.id)], 'hold');
+	const checks = (await c.tx.select({ id: doc_lines.id }).from(doc_lines).where(eq(doc_lines.source_line_id, line.id))).map((x) => x.id);
+	return [
+		...(await c.post.netOf([line.id, ...checks], 'hold')).map((l) => ({ ...l, state: 'hold' as const })),
+		...(await c.post.netOf(checks, 'ok')).map((l) => ({ ...l, state: 'ok' as const }))
+	];
 }
 
-/** 검사하는 동안 출고일이 있는 달을 마감했으면 출고일을 마감하지 않은 날로 바꾼다. */
-async function leaveClosedMonth(c: Context): Promise<string | null> {
-	const open = await openDay(c.tx);
-	if (!open || c.doc.doc_date >= open) return null;
+/** 합격품이 가용이 된 뒤에 나가도록, 출고일을 마지막 검사확정일과 마감하지 않은 날 뒤로 맞춘다. */
+async function moveDate(c: Context): Promise<string | null> {
 	const [last] = (await c.tx.execute(sql`
-		select max(d.doc_date)::text as day from doc_lines l join docs d on d.id = l.doc_id
+		select max(g.date)::text as day from stock_ledger g join doc_lines l on l.id = g.line_id join docs d on d.id = l.doc_id
 		where d.kind = 'inspection' and d.status = 'confirmed' and l.source_line_id in ${c.lines.map((l) => l.id)}
 	`)) as unknown as { day: string | null }[];
-	const day = last.day && last.day > open ? last.day : open;
+	const day = [c.doc.doc_date, last.day ?? '', (await openDay(c.tx)) ?? ''].sort().at(-1)!;
+	if (day === c.doc.doc_date) return null;
 	c.doc = await updateRow(c.tx, c.actor, docs, c.doc, { doc_date: day });
 	c.post.doc = c.doc;
 	return day;
@@ -38,6 +40,8 @@ export const shipment: Handler = {
 		const { doc } = c;
 		const warehouse_id = doc.warehouse_id!;
 		if (doc.status === 'waiting') {
+			c.doc = await updateRow(tx, c.actor, docs, doc, { request_date: doc.doc_date });
+			post.doc = c.doc;
 			for (const line of c.lines) {
 				const item = c.items.get(line.item_id)!;
 				await tx.update(doc_lines).set({ request_qty: line.qty }).where(eq(doc_lines.id, line.id));
@@ -60,7 +64,7 @@ export const shipment: Handler = {
 			if (waiting.length)
 				throw new AppError(`출하검사를 마치지 않은 품목이 있습니다: ${[...new Set(waiting.map((w) => w.item_code))].join(', ')}`);
 		}
-		const moved = reserved && (await leaveClosedMonth(c));
+		const moved = reserved && (await moveDate(c));
 		const short: string[] = [];
 		for (const line of c.lines) {
 			const item = c.items.get(line.item_id)!;
@@ -73,8 +77,8 @@ export const shipment: Handler = {
 			}
 			const lots = await held(c, line);
 			const passed = lots.reduce((sum, l) => sum + l.qty, 0n);
-			for (const { lot_id, qty } of lots)
-				await post.add([{ line_id: line.id, item_id: item.id, warehouse_id, state: 'hold', lot_id, qty: -qty }]);
+			for (const { lot_id, qty, state } of lots)
+				await post.add([{ line_id: line.id, item_id: item.id, warehouse_id, state, lot_id, qty: -qty }]);
 			if (passed === toQty(line.base_qty)) continue;
 			short.push(`${item.code} ${fromQty(passed)} ${item.unit}`);
 			const qty = fromQty(divide(passed * 10n ** 6n, toQty(line.factor)));
@@ -84,28 +88,31 @@ export const shipment: Handler = {
 				.where(eq(doc_lines.id, line.id));
 		}
 		return [
-			moved && `요청한 달을 마감해 출고일을 ${moved}로 바꿨습니다.`,
+			moved && `검사확정일에 맞춰 출고일을 ${moved}로 바꿨습니다.`,
 			short.length && `합격한 수량만 출고했습니다: ${short.join(', ')}. 나머지는 수주 잔량에 남습니다.`
 		]
 			.filter(Boolean)
 			.join(' ');
 	},
-	/** 검사 결과는 남긴다. 불합격품은 불량 재고에 두고 합격품만 가용으로 돌아간다. 검사 요청을 되돌린 날에 쌓는다. */
+	/** 검사 결과는 남긴다. 검사가 출하대기에서 뺀 수량을, 검사 수불이 있는 날(마감했으면 마감 다음 날)에 가용에서 채운다. */
 	async canceled({ tx, post, lines }) {
-		const failed = (await tx.execute(sql`
-			select g.line_id, l.source_line_id::int as source, g.item_id::int as item_id, g.warehouse_id::int as warehouse_id, g.lot_id::int as lot_id, sum(g.qty)::text as qty
+		const checked = (await tx.execute(sql`
+			select g.line_id, l.source_line_id::int as source, g.item_id::int as item_id, g.warehouse_id::int as warehouse_id, g.lot_id::int as lot_id, g.date::text as date, sum(g.qty)::text as qty
 			from stock_ledger g join doc_lines l on l.id = g.line_id join docs d on d.id = l.doc_id
 			where d.kind = 'inspection' and g.state = 'hold' and l.source_line_id in ${lines.map((l) => l.id)}
-			group by 1, 2, 3, 4, 5 having sum(g.qty) <> 0
-		`)) as unknown as { source: number; item_id: number; warehouse_id: number; lot_id: number | null; qty: string }[];
-		for (const { source, qty, ...row } of failed)
+			group by 1, 2, 3, 4, 5, 6 having sum(g.qty) <> 0
+		`)) as unknown as { date: string; source: number; item_id: number; warehouse_id: number; lot_id: number | null; qty: string }[];
+		const open = (await openDay(tx)) ?? '';
+		for (const { source, qty, date, ...row } of checked) {
+			const back = { line_id: source, item_id: row.item_id, warehouse_id: row.warehouse_id, lot_id: row.lot_id };
 			await post.add(
 				[
-				{ line_id: source, item_id: row.item_id, warehouse_id: row.warehouse_id, lot_id: row.lot_id, state: 'ok', qty: toQty(qty) },
-				{ line_id: source, item_id: row.item_id, warehouse_id: row.warehouse_id, lot_id: row.lot_id, state: 'hold', qty: -toQty(qty) }
+					{ ...back, state: 'ok', qty: toQty(qty) },
+					{ ...back, state: 'hold', qty: -toQty(qty) }
 				],
-				post.reversedOn!
+				date < open ? open : date
 			);
+		}
 	}
 };
 

@@ -385,7 +385,7 @@
 			{#if head}
 				<Badge label={labelOf(DOC_STATUS, head.shown_status)} tone={DOC_STATUS.find((c) => c.value === head.shown_status)?.tone} />
 				<span class="note">
-					작성 {head.created_name ?? '시스템'}{head.confirmed_name ? `, ${head.auto_confirmed ? '자동확정' : '확정'} ${head.confirmed_name}` : ''}{head.copied_no ? `, ${head.copied_no}에서 복사` : ''}
+					작성 {head.created_name ?? '시스템'}{head.confirmed_name ? `, ${head.auto_confirmed ? '자동확정' : '확정'} ${head.confirmed_name}` : ''}{head.copied_no ? `, ${head.copied_no}에서 복사` : ''}{head.request_date ? `, 검사요청일 ${head.request_date}` : ''}
 				</span>
 			{/if}
 		</div>

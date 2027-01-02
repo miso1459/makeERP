@@ -12,6 +12,7 @@ import { combine } from '../../src/lib/server/permissions.ts';
 import { homeCounts } from '../../src/lib/server/queries/home.ts';
 import { homeNotices, listNotices, readNotice, removeNotice, saveNotice } from '../../src/lib/server/queries/notices.ts';
 import { closeStock, listMonthEnd, listStockClosings, reopenStock } from '../../src/lib/server/stock/closing.ts';
+import { loadSettings } from '../../src/lib/server/settings.ts';
 import { listRoles, saveRole } from '../../src/lib/server/system/roles.ts';
 import { actor, cancel, confirm, doc, id, ledgerMatchesStock, load, makeItem, read, start, stockOf, who } from './docs.ts';
 import { refuses } from './helper.ts';
@@ -30,6 +31,9 @@ const grants = (grade: string) => combine(MODULES.map((m) => ({ module: m.id, gr
 describe('자동확정', () => {
 	it('켜면 확정 권한이 없는 사용자도 저장만으로 확정하고, 끄면 관리자가 확정한다', async () => {
 		const item = await makeItem('AUTO', { lot_mode: 'none' });
+		// 기본값은 모두 켬이다.
+		expect((await loadSettings(db())).auto_confirm).toMatchObject({ sales_order: true, purchase_order: true, stock_adjust: true });
+		await auto('stock_adjust', false);
 		const draft = await saveDoc(user, 'stock_adjust', adjust(item, '3'));
 		expect(draft.confirmed).toBe(false);
 		await refuses(confirmDoc(user, 'stock_adjust', draft.id, undefined), /확정할 권한/, 403);

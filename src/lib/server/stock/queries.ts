@@ -13,7 +13,7 @@ export const listOnHand = (reader: Reader, { kind }: { kind?: 'subcontractor' } 
 		select s.item_id || '/' || s.warehouse_id as id, i.code as item_code, i.name as item_name, i.spec, i.unit, w.name as warehouse_name, p.name as partner_name,
 			trim_scale(s.ok)::text as ok, trim_scale(s.wait)::text as wait, trim_scale(s.bad)::text as bad, trim_scale(s.hold)::text as hold,
 			trim_scale(s.total)::text as total, trim_scale(i.safety_stock)::text as safety_stock,
-			case when s.ok < 0 then 'minus' when i.safety_stock > 0 and s.item_ok < i.safety_stock then 'short' else 'ok' end as alert
+			case when s.ok < 0 then 'minus' when i.safety_stock > 0 and s.item_ok - coalesce((select sum(k.qty) from stock_kept k where k.item_id = i.id), 0) < i.safety_stock then 'short' else 'ok' end as alert
 		from (
 			select item_id, warehouse_id, coalesce(sum(qty) filter (where state = 'ok'), 0) as ok,
 				coalesce(sum(qty) filter (where state = 'wait'), 0) as wait, coalesce(sum(qty) filter (where state = 'bad'), 0) as bad,
@@ -73,6 +73,7 @@ export const listShort = (reader: Reader) =>
 		select * from (
 			select i.id::int as item_id, i.code as item_code, i.name as item_name, i.spec, i.unit, i.lot_mode, i.procurement,
 				trim_scale(i.safety_stock - coalesce((select sum(s.qty) from stock s where s.item_id = i.id and s.state in ('ok', 'wait')), 0)
+					+ coalesce((select sum(k.qty) from stock_kept k where k.item_id = i.id), 0)
 					- coalesce((select sum(greatest(${LEFT_SQL}, 0)) from doc_lines l join docs d on d.id = l.doc_id
 						where l.item_id = i.id and d.kind in ('purchase_order', 'subcontract_order', 'production_order') and d.status in ('draft', 'confirmed') and not d.is_closed), 0))::text as qty
 			from items i where i.is_active and i.safety_stock > 0

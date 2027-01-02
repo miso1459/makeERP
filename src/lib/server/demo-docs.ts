@@ -23,9 +23,9 @@ export async function seedDemoDocs(): Promise<boolean> {
 	const day = (offset: number) => new Date(Date.parse(today()) + offset * 86_400_000).toISOString().slice(0, 10);
 
 	type Line = Record<string, unknown>;
-	const doc = async (kind: DocKindId, doc_date: string, head: Line, lines: Line[], confirm = true) => {
+	const doc = async (kind: DocKindId, doc_date: string, head: Line, lines: Line[]) => {
 		const saved = await saveDoc(who, kind, { doc_date, ...head, lines });
-		if (confirm && !saved.confirmed) await confirmDoc(who, kind, saved.id, undefined);
+		if (!saved.confirmed) await confirmDoc(who, kind, saved.id, undefined);
 		return saved;
 	};
 	/** 앞 전표의 남은 줄을 불러와 품목마다 수량을 바꾼다. */
@@ -46,7 +46,7 @@ export async function seedDemoDocs(): Promise<boolean> {
 	const shop = { partner_id: id('C-001') };
 	await doc('sales_order', day(-22), shop, [{ item_id: id('DK-100'), qty: '5', due_date: day(-1) }]);
 	await doc('sales_order', day(-12), shop, [{ item_id: id('DK-100'), qty: '10', due_date: day(5) }]);
-	await doc('sales_order', day(-1), shop, [{ item_id: id('DK-100'), qty: '8', due_date: day(20) }], false);
+	await doc('sales_order', day(-1), shop, [{ item_id: id('DK-100'), qty: '8', due_date: day(20) }]);
 
 	const wood = { partner_id: id('S-001') };
 	const metal = { partner_id: id('S-002') };
@@ -59,7 +59,7 @@ export async function seedDemoDocs(): Promise<boolean> {
 		{ item_id: id('SM-306'), qty: '2', unit: 'BOX', due_date: day(3) }
 	]);
 	await doc('purchase_order', day(-6), wood, [{ item_id: id('RM-203'), qty: '20', price: '15000', price_kind: 'provisional', due_date: day(4) }]);
-	await doc('purchase_order', today(), metal, [{ item_id: id('RM-205'), qty: '100', due_date: day(10) }], false);
+	await doc('purchase_order', today(), metal, [{ item_id: id('RM-205'), qty: '100', due_date: day(10) }]);
 	await doc('receipt', day(-14), { ...wood, warehouse_id: w1 }, await load('receipt', (r) => (r.item_code === 'RM-201' ? {} : r.item_code === 'RM-202' ? { qty: '25' } : null)));
 	await doc('receipt', day(-4), { ...metal, warehouse_id: w1 }, await load('receipt', (r) => (r.item_code === 'RM-204' ? { qty: '150' } : null)));
 	await doc('inspection', day(-13), {}, await load('inspection', (r) => (r.item_code === 'RM-201' ? { qty: '37', bad_qty: '3', defect_type_id: defect.id } : r.item_code === 'RM-202' ? {} : null)));

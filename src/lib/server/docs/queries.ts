@@ -60,7 +60,7 @@ export type DocHead = {
 	id: number; version: number; kind: DocKindId; no: string; doc_date: string; status: string; shown_status: string;
 	partner_id: number | null; partner_code: string; partner_name: string; warehouse_id: number | null; to_warehouse_id: number | null;
 	warehouse_name: string; to_warehouse_name: string;
-	is_closed: boolean; auto_confirmed: boolean; remark: string; created_by: number | null; created_name: string; confirmed_name: string; confirmed_at: string | null; copied_no: string;
+	is_closed: boolean; auto_confirmed: boolean; request_date: string | null; remark: string; created_by: number | null; created_name: string; confirmed_name: string; confirmed_at: string | null; copied_no: string;
 };
 
 export async function readDoc(reader: Reader, kind: DocKindId, id: number, { price }: { price: boolean }) {
@@ -71,7 +71,7 @@ export async function readDoc(reader: Reader, kind: DocKindId, id: number, { pri
 		select d.id::int as id, d.version, d.kind, d.no, d.doc_date::text as doc_date, d.status, ${DONE} as shown_status,
 			d.partner_id::int as partner_id, p.code as partner_code, p.name as partner_name,
 			d.warehouse_id::int as warehouse_id, d.to_warehouse_id::int as to_warehouse_id, w.name as warehouse_name, w2.name as to_warehouse_name,
-			d.is_closed, d.auto_confirmed, d.remark, d.created_by::int as created_by, u.name as created_name, cu.name as confirmed_name, d.confirmed_at, o.no as copied_no
+			d.is_closed, d.auto_confirmed, d.request_date::text as request_date, d.remark, d.created_by::int as created_by, u.name as created_name, cu.name as confirmed_name, d.confirmed_at, o.no as copied_no
 		from docs d left join partners p on p.id = d.partner_id left join users u on u.id = d.created_by left join users cu on cu.id = d.confirmed_by
 		left join docs o on o.id = d.copied_from left join warehouses w on w.id = d.warehouse_id left join warehouses w2 on w2.id = d.to_warehouse_id
 		where d.id = ${id} and d.kind = ${kind}`
@@ -82,7 +82,7 @@ export async function readDoc(reader: Reader, kind: DocKindId, id: number, { pri
 		sql`
 		select l.id::int as id, l.version, l.seq, l.item_id::int as item_id, i.code as item_code, i.name as item_name, i.spec, i.unit as item_unit, i.lot_mode,
 			trim_scale(l.qty)::text as qty, trim_scale(l.bad_qty)::text as bad_qty, l.unit, trim_scale(l.factor)::text as factor, trim_scale(l.base_qty)::text as base_qty,
-			trim_scale(l.request_qty)::text as request_qty, l.due_date::text as due_date, l.source_line_id::int as source_line_id, sd.no as source_no, sd.kind as source_kind,
+			trim_scale(l.request_qty)::text as request_qty, l.due_date::text as due_date, l.source_line_id::int as source_line_id, sd.no as source_no, sd.kind as source_kind, coalesce(sd.request_date, sd.doc_date)::text as request_date,
 			l.part_id::int as part_id, l.step_id::int as step_id, s.name as step_name, l.stock_state, l.lot_no, l.lot_picks, l.vendor_lot, l.expiry::text as expiry,
 			trim_scale(l.system_qty)::text as system_qty, trim_scale(l.qty - l.system_qty)::text as diff_qty, l.supply, l.disposal,
 			l.defect_type_id::int as defect_type_id, f.name as defect_name, l.reason, l.return_free, l.remark,
@@ -133,7 +133,7 @@ export async function listSources(reader: Reader, kind: DocKindId, f: Filter): P
 		: sql``;
 	const extra = batch
 		? sql`, (select trim_scale(coalesce(sum(c.qty), 0))::text from doc_lines c join docs cd on cd.id = c.doc_id where c.source_line_id = l.id and cd.kind = ${kind} and cd.status = 'draft') as draft_qty
-			${kind === 'shipment' ? sql`, (select json_object_agg(s.warehouse_id, s.qty) from (select warehouse_id, trim_scale(sum(qty))::text as qty from stock where item_id = l.item_id and state = 'ok' group by 1) s) as stocks` : sql``}`
+			${kind === 'shipment' ? sql`, (select json_object_agg(s.warehouse_id, s.qty) from (select warehouse_id, trim_scale(sum(qty))::text as qty from free_stock where item_id = l.item_id group by 1) s) as stocks` : sql``}`
 		: sql``;
 	/** 앞 전표의 줄마다 남은 수량 */
 	const lines = (from: string[], left: SQL, more = sql``, where = sql``) =>
@@ -191,7 +191,7 @@ export async function listSources(reader: Reader, kind: DocKindId, f: Filter): P
 		}
 		case 'inspection':
 			return (await listPending(reader)).map(({ kind: check, no, qty, ...p }) => ({
-				...p, key: `${p.source_line_id}/${p.lot_id}`, check, source_no: no, lot_no: p.lot_no ?? '', item_unit: p.unit, left_qty: qty, qty, bad_qty: '0'
+				...p, key: `${p.source_line_id}/${p.lot_id}`, check, source_no: no, request_date: p.doc_date, lot_no: p.lot_no ?? '', item_unit: p.unit, left_qty: qty, qty, bad_qty: '0'
 			}));
 		case 'disposal':
 		case 'stock_move':
@@ -206,7 +206,7 @@ export async function listSources(reader: Reader, kind: DocKindId, f: Filter): P
 					case when g.lot_id is not null then t.lot_no when i.lot_mode <> 'none' then ${UNASSIGNED} else '' end as lot_no, t.expiry::text as expiry,
 					trim_scale(sum(g.qty))::text as left_qty, trim_scale(sum(g.qty))::text as system_qty, trim_scale(greatest(sum(g.qty), 0))::text as qty
 				from stock_ledger g join items i on i.id = g.item_id left join lots t on t.id = g.lot_id
-				where g.warehouse_id = ${f.warehouse_id} and g.date <= ${f.date} and g.state in ${states}
+				where g.warehouse_id = ${f.warehouse_id} and g.date <= ${f.date} and g.state in ${states} ${kind === 'stock_move' ? sql`and g.id not in (select id from stock_kept)` : sql``}
 				group by g.item_id, g.state, g.lot_id, i.code, i.name, i.spec, i.unit, i.lot_mode, t.lot_no, t.expiry, t.made_date
 				having sum(g.qty) <> 0 ${['disposal', 'stock_move'].includes(kind) ? sql`and sum(g.qty) > 0` : sql``}
 				order by i.code, g.state desc, t.made_date, t.lot_no`
@@ -242,9 +242,9 @@ export async function previewParts(reader: Reader, stepId: number, qty: string, 
 		reader,
 		sql`
 		select i.id::int as id, i.code, i.name, i.unit, i.lot_mode,
-			trim_scale(coalesce((select sum(s.qty) from stock s where s.item_id = i.id and s.warehouse_id = ${order.warehouse_id} and s.state = 'ok'), 0))::text as stock,
+			trim_scale(coalesce((select sum(s.qty) from free_stock s where s.item_id = i.id and s.warehouse_id = ${order.warehouse_id}), 0))::text as stock,
 			(select json_agg(json_build_object('id', t.id, 'lot_no', t.lot_no, 'qty', trim_scale(s.qty)::text, 'expiry', t.expiry, 'expired', coalesce(t.expiry < ${date}::date, false)) order by t.made_date, t.lot_no)
-				from stock s join lots t on t.id = s.lot_id where s.item_id = i.id and s.warehouse_id = ${order.warehouse_id} and s.state = 'ok' and s.qty > 0) as lots
+				from free_stock s join lots t on t.id = s.lot_id where s.item_id = i.id and s.warehouse_id = ${order.warehouse_id} and s.qty > 0) as lots
 		from items i where i.id in ${ids}`
 	);
 	return parts.map((p) => {

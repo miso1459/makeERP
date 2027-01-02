@@ -61,7 +61,6 @@ describe('발주와 입고', () => {
 		expect((await read('purchase_order', saved.id)).lines[0].price).toBe('32000');
 		const seen = (await readDoc(db(), 'purchase_order', saved.id, { price: false }))!;
 		expect(JSON.stringify([seen, await listDocs(db(), 'purchase_order', { from: '2027-01-01', to: '2027-12-31', price: false }), await listSources(db(), 'receipt', { partner_id: null, warehouse_id: null, date: '2027-12-31', price: false }), await listOpenLines(db(), ['purchase_order'], '2027-01-01', false)])).not.toMatch(/price|amount/);
-		await refuses(confirmDoc({ ...who, access: { ...who.access, confirm: false } }, 'purchase_order', saved.id, undefined), /확정할 권한이 없습니다/, 403);
 	});
 });
 

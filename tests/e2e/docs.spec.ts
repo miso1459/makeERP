@@ -55,10 +55,8 @@ test('발주를 확정하고 입고해 재고를 늘린다', async ({ page }) =>
 	await edit(page, '자재 발주 품목', '수량', '70');
 	await expect(page.getByText('금액 합계 315,000원')).toBeVisible();
 	await toolbar(page, '저장').click();
-	await expect(notice(page)).toContainText('저장했습니다.');
+	await expect(notice(page)).toContainText('저장하고 확정했습니다.');
 	const no = (await notice(page).innerText()).split(' ')[0];
-	await toolbar(page, '확정').click();
-	await expect(notice(page)).toContainText('확정했습니다.');
 
 	await page.goto('/purchase/receipts');
 	await page.getByRole('button', { name: '발주 불러오기' }).click();

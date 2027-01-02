@@ -107,7 +107,8 @@ export function docLineColumns(kind: DocKindId, { price: show, defects }: { pric
 			case 'inspection':
 				return [
 					{ field: 'check', header: '검사', width: 80, align: 'center', choices: CHECK_KIND },
-					SOURCE, ...ITEM, { field: 'step_name', header: '공정', width: 100 }, { ...LOT, edit: false }, UNIT, LEFT,
+					SOURCE, { field: 'request_date', header: '검사요청일', width: 115, type: 'date', align: 'center' },
+					...ITEM, { field: 'step_name', header: '공정', width: 100 }, { ...LOT, edit: false }, UNIT, LEFT,
 					...bad('합격', '불합격'), REMARK
 				];
 			case 'disposal':
@@ -137,7 +138,7 @@ export function sourceColumns(kind: DocKindId): Col[] {
 			: [
 					...(kind === 'inspection' ? [{ field: 'check', header: '검사', width: 80, align: 'center', choices: CHECK_KIND } as Col] : []),
 					{ ...SOURCE, header: '전표번호' },
-					{ field: 'doc_date', header: '전표일', width: 115, type: 'date', align: 'center' } as Col,
+					{ field: 'doc_date', header: kind === 'inspection' ? '검사요청일' : '전표일', width: 115, type: 'date', align: 'center' } as Col,
 					...(docKind(kind).partner || kind === 'production_order' || kind === 'inspection'
 						? [{ field: 'partner_name', header: '거래처', width: 140 }]
 						: [])

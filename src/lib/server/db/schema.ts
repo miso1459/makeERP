@@ -433,7 +433,9 @@ export const docs = pgTable(
 		confirmed_by: ref().references(() => users.id),
 		confirmed_at: at(),
 		/** 저장하면서 자동확정됐거나 확정 권한 없이 확정했다. 확정 권한이 없는 사람은 이런 전표만 취소한다. */
-		auto_confirmed: boolean().notNull().default(false)
+		auto_confirmed: boolean().notNull().default(false),
+		/** 출하검사를 요청한 날. 확정하면서 출고일이 바뀌어도 남는다. */
+		request_date: day()
 	},
 	(t) => [
 		index('docs_kind_index').on(t.kind, t.doc_date),

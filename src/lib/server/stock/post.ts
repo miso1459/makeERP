@@ -37,10 +37,13 @@ const active = sql`${stock_ledger.reverses} is null and not exists (
 /** 로트별 날짜와 그날까지의 잔량 */
 type Series = { date: string; balance: bigint }[];
 
+/** 합격한 뒤 출고를 기다리는 수량(stock_kept)은 그 출고의 몫이라 없는 것으로 본다. */
+const FREE = sql`id not in (select id from stock_kept)`;
+
 async function loadSeries(tx: Tx, item: number, warehouse: number, state: State) {
 	const rows = (await tx.execute(sql`
 		select lot_id, date::text as date, sum(sum(qty)) over (partition by lot_id order by date)::text as balance
-		from stock_ledger where item_id = ${item} and warehouse_id = ${warehouse} and state = ${state}
+		from stock_ledger where item_id = ${item} and warehouse_id = ${warehouse} and state = ${state} and ${FREE}
 		group by lot_id, date order by lot_id, date
 	`)) as unknown as { lot_id: string | null; date: string; balance: string }[];
 	const result = new Map<number | null, Series>();
@@ -79,8 +82,6 @@ export class Posting {
 	/** 바뀐 품목과 창고, 그중 가장 이른 날짜 */
 	#touched = new Map<string, { item: number; warehouse: number; date: string }>();
 	#items = new Map<number, Item>();
-	/** reverse()가 되돌린 수불 가운데 가장 이른 날짜 */
-	reversedOn: string | null = null;
 
 	constructor(tx: Tx, doc: Doc, userId: number | null) {
 		this.tx = tx;
@@ -150,12 +151,20 @@ export class Posting {
 			if (exact || state !== 'ok' || !item.allow_negative) {
 				const expired = known.some((l) => l.expiry && l.expiry < date && usable(series.get(l.id), date) > 0n);
 				throw new AppError(
-					`${item.code} ${item.name}: ${await this.#warehouse(warehouse_id)}에 쓸 수 있는 ${labelOf(STOCK_STATE, state)} 로트가 ${fromQty(left)} ${item.unit} 모자랍니다.${expired && state === 'ok' ? ' 유효기한이 지난 로트는 직접 골라야 쓸 수 있습니다.' : ''}`
+					`${item.code} ${item.name}: ${await this.#warehouse(warehouse_id)}에 쓸 수 있는 ${labelOf(STOCK_STATE, state)} 로트가 ${fromQty(left)} ${item.unit} 모자랍니다.${expired && state === 'ok' ? ' 유효기한이 지난 로트는 직접 골라야 쓸 수 있습니다.' : ''}${await this.#kept(itemId, warehouse_id)}`
 				);
 			}
 			result.push({ lot_id: null, qty: left });
 		}
 		return result;
+	}
+
+	/** 현재고에는 보이지만 쓸 수 없는 수량이 있으면 그 까닭 */
+	async #kept(item: number, warehouse: number) {
+		const [row] = (await this.tx.execute(
+			sql`select trim_scale(sum(qty))::text as qty from stock_kept where item_id = ${item} and warehouse_id = ${warehouse} having sum(qty) > 0`
+		)) as unknown as { qty: string }[];
+		return row ? ` 출하검사에 합격해 출고를 기다리는 ${row.qty}은 다른 전표에 쓸 수 없습니다.` : '';
 	}
 
 	async #warehouse(id: number) {
@@ -282,10 +291,6 @@ export class Posting {
 			.where(and(eq(stock_ledger.doc_id, this.doc.id), active))
 			.orderBy(stock_ledger.id);
 		await this.#reverseRows(mine, late);
-		for (const { date } of mine) {
-			const day = late && date < late ? late : date;
-			if (!this.reversedOn || day < this.reversedOn) this.reversedOn = day;
-		}
 		const grown = new Map(
 			mine
 				.filter((r) => r.state === 'ok' && r.lot_id !== null && Number(r.qty) > 0)
@@ -380,7 +385,7 @@ export class Posting {
 				select distinct on (b.state, b.lot_id) b.state, l.lot_no, b.date::text as date, trim_scale(-b.balance)::text as short
 				from (
 					select state, lot_id, date, sum(sum(qty)) over (partition by state, lot_id order by date) as balance
-					from stock_ledger where item_id = ${item} and warehouse_id = ${warehouse}
+					from stock_ledger where item_id = ${item} and warehouse_id = ${warehouse} and ${FREE}
 					group by state, lot_id, date
 				) b left join lots l on l.id = b.lot_id join items i on i.id = ${item}
 				where b.balance < 0 and b.date >= ${date} and not (b.state = 'ok' and b.lot_id is null and i.allow_negative)
@@ -389,7 +394,7 @@ export class Posting {
 			const info = await this.item(item);
 			for (const row of rows)
 				problems.push(
-					`${info.code} ${info.name}: ${await this.#warehouse(warehouse)}의 ${labelOf(STOCK_STATE, row.state)} 재고${row.lot_no ? `(로트 ${row.lot_no})` : ''}가 ${row.date}에 ${row.short} ${info.unit} 모자랍니다.`
+					`${info.code} ${info.name}: ${await this.#warehouse(warehouse)}의 ${labelOf(STOCK_STATE, row.state)} 재고${row.lot_no ? `(로트 ${row.lot_no})` : ''}가 ${row.date}에 ${row.short} ${info.unit} 모자랍니다.${row.state === 'ok' ? await this.#kept(item, warehouse) : ''}`
 				);
 		}
 		if (problems.length)

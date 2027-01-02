@@ -8,7 +8,7 @@ import { combine } from '../../src/lib/server/permissions.ts';
 import { homeCounts } from '../../src/lib/server/queries/home.ts';
 import { closeStock } from '../../src/lib/server/stock/closing.ts';
 import { traceLot } from '../../src/lib/server/stock/trace.ts';
-import { actor, cancel, confirm, doc, id, ledgerMatchesStock, load, makeItem, outside, read, start, stockOf } from './docs.ts';
+import { actor, cancel, confirm, doc, id, ledgerMatchesStock, load, makeItem, outside, read, sources, start, stockOf } from './docs.ts';
 import { refuses } from './helper.ts';
 
 let w1: number, w2: number, shop: number, desk: number, defect: number;
@@ -75,7 +75,13 @@ describe('출하검사', () => {
 		await refuses(closeStock(actor, { month: '2027-01' }), /막는/);
 		await refuses(confirm(sh.id), /마치지 않은/);
 		const check = await inspect([['5', '1'], ['4', '0']]);
-		expect(await state()).toEqual([2, 9, 1]);
+		// 합격하면 바로 가용이지만 이 출고의 몫이라 다른 전표는 쓰지 못한다.
+		expect(await state()).toEqual([11, 0, 1]);
+		const move = async (qty: string) =>
+			doc('stock_move', { doc_date: '2027-01-15', warehouse_id: w2, to_warehouse_id: w1 }, [{ item_id: item, qty }]);
+		await refuses(move('3'), /출하검사에 합격해 출고를 기다리는 9은 다른 전표에 쓸 수 없습니다/);
+		const free = (await sources('stock_move', { warehouse_id: w2 })).filter((r) => r.item_id === item && r.stock_state === 'ok');
+		expect(free.reduce((sum, r) => sum + Number(r.qty), 0)).toBe(2);
 		expect(await confirm(sh.id)).toMatch(/CHECK 9 EA/);
 		expect(await state()).toEqual([2, 0, 1]);
 		expect((await read('shipment', sh.id)).lines[0]).toMatchObject({ qty: '9', request_qty: '10', amount: '9000' });
@@ -94,6 +100,38 @@ describe('출하검사', () => {
 		await cancel(sh.id);
 		expect(await state()).toEqual([10, 0, 2]);
 		expect(await load('inspection', (r) => r.item_id === item).catch(() => [])).toEqual([]);
+	});
+	it('수불은 검사확정일에 쌓이고, 출고일은 마지막 검사확정일로 바뀐다', async () => {
+		const item = await makeItem('DATES', { inspect_ship: true });
+		await make(item, '10');
+		const or = await order(item, '10', { price: '1000' });
+		const request = () => ship(or.no, '10');
+		const check = async (doc_date: string, qty: string, bad_qty: string) =>
+			doc('inspection', { doc_date }, await load('inspection', (r) => r.item_id === item, { qty, bad_qty, defect_type_id: defect }));
+		const ledger = async () =>
+			[...(await db().execute(sql`select date::text as date, state, sum(qty)::float as qty from stock_ledger where item_id = ${item} and state <> 'wait' group by 1, 2 having sum(qty) <> 0 order by 1, 2`))];
+
+		const first = await request();
+		expect((await load('inspection', (r) => r.item_id === item))[0].doc_date).toBe('2027-01-15');
+		await refuses(check('2027-01-14', '4', '0'), /검사요청일\(2027-01-15\)보다 빠른/);
+		await check('2027-01-17', '4', '1');
+		const last = await check('2027-01-20', '5', '0');
+		expect(await ledger()).toMatchObject([
+			{ date: '2027-01-03', state: 'ok', qty: 10 },
+			{ date: '2027-01-15', state: 'hold', qty: 10 }, { date: '2027-01-15', state: 'ok', qty: -10 },
+			{ date: '2027-01-17', state: 'bad', qty: 1 }, { date: '2027-01-17', state: 'hold', qty: -5 }, { date: '2027-01-17', state: 'ok', qty: 4 },
+			{ date: '2027-01-20', state: 'hold', qty: -5 }, { date: '2027-01-20', state: 'ok', qty: 5 }
+		]);
+		expect(await confirm(first.id)).toMatch(/출고일을 2027-01-20로/);
+		const { head } = await read('shipment', first.id);
+		expect(head).toMatchObject({ doc_date: '2027-01-20', request_date: '2027-01-15' });
+		expect((await read('inspection', last.id)).lines[0].request_date).toBe('2027-01-15');
+
+		// 취소하면 검사한 날마다 되돌려, 불합격품만 그날부터 불량에 남는다.
+		await cancel(first.id);
+		expect(await ledger()).toMatchObject([
+			{ date: '2027-01-03', state: 'ok', qty: 10 }, { date: '2027-01-17', state: 'bad', qty: 1 }, { date: '2027-01-17', state: 'ok', qty: -1 }
+		]);
 	});
 	it('합격이 없어도 확정하고, 반품은 출고한 수량까지만 된다', async () => {
 		const sh = await ship(or.no, '2');
