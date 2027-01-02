@@ -19,7 +19,7 @@ const number = (value: unknown): bigint | null => {
 const plain = (value: bigint) => fromQty(value, SCALE);
 
 /**
- * sum을 켠 열의 합계. 수량은 단위별로 따로 더해 줄을 나눈다.
+ * sum을 켠 열의 합계. 수량은 단위가 하나일 때만 더한다.
  * 한 행에 단위가 여럿인 전표 목록은 qty_units를 쓴다.
  */
 export function columnTotals(rows: readonly Row[], columns: readonly Col[], formats: Formats): Record<string, string> {
@@ -37,13 +37,9 @@ export function columnTotals(rows: readonly Row[], columns: readonly Col[], form
 				if (value !== null) byUnit.set(part.unit, (byUnit.get(part.unit) ?? 0n) + value);
 			}
 		}
-		totals[col.field] = [...byUnit]
-			.sort(([a], [b]) => a.localeCompare(b))
-			.map(([unit, total]) => {
-				const shown = showNumber(plain(total), col.as && formats[col.as]);
-				return byUnit.size > 1 && unit ? `${shown} ${unit}` : shown;
-			})
-			.join('\n');
+		// 단위가 둘 이상 섞이면 더하지 않고 비운다.
+		const [total] = byUnit.values();
+		totals[col.field] = byUnit.size === 1 ? showNumber(plain(total), col.as && formats[col.as]) : '';
 	}
 	return totals;
 }

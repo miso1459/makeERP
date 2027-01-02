@@ -327,10 +327,7 @@
 		overflow: hidden;
 	}
 	.erp-grid :global(.sv-grid-summary-column) {
-		white-space: pre-line;
 		text-align: right;
-		line-height: 18px;
-		vertical-align: top;
 	}
 	.erp-grid {
 		overflow: hidden;
