@@ -1,3 +1,4 @@
+import { AUTO_CONFIRM, isAuto } from '#lib/doc-kinds.ts';
 import { screenAction } from '#lib/server/action.ts';
 import { db } from '#lib/server/db/index.ts';
 import { serverSubnets } from '#lib/server/net.ts';
@@ -14,7 +15,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			mfa_target: row.mfa_target,
 			system_external: row.system_external,
 			allow_server_subnet: row.allow_server_subnet,
-			auto_confirm: row.auto_confirm,
+			auto_confirm: Object.fromEntries(AUTO_CONFIRM.map((a) => [a.id, isAuto(a.id, row.auto_confirm)])),
 			networks: (await listNetworks(db())).map(({ id, name, cidr }) => ({ id, name, cidr }))
 		},
 		subnets: serverSubnets(),

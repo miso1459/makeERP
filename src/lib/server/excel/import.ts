@@ -169,9 +169,9 @@ export async function importWorkbook(
 				for (const row of rows) await attempt(bomSheet!.spec, row, (t) => store(t, [row]));
 			}
 
-			// 창고와 날짜마다 승인된 재고 조정 전표를 만든다.
+			// 창고와 날짜마다 확정된 재고 조정 전표를 만든다.
 			const stockSheet = rowsOf('기초재고');
-			const who: Who = { actor, access: { scope: 'write', price: false, confirm: true, approve: true, editOthers: false } };
+			const who: Who = { actor, access: { scope: 'write', price: false, confirm: true, close: true, editOthers: false } };
 			const places = new Map((await tx.select().from(warehouses)).map((w) => [w.code, w.id]));
 			const count = async (t: Tx, rows: SheetRow[]) => {
 				const { doc_date, warehouse_code } = rows[0].values;

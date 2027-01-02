@@ -12,7 +12,7 @@ export async function seedDemoDocs(): Promise<boolean> {
 	const [tester] = await db().select().from(users).where(eq(users.is_test, true));
 	const who: Who = {
 		actor: { userId: tester.id, source: 'cli' },
-		access: { scope: 'write', price: true, confirm: true, approve: true, editOthers: true }
+		access: { scope: 'write', price: true, confirm: true, close: true, editOthers: true }
 	};
 	const codes = new Map<string, number>();
 	// 외주처 창고의 코드는 거래처코드와 같으므로 거래처를 나중에 넣는다.

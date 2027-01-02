@@ -125,7 +125,7 @@ describe('엑셀', () => {
 		expect(errors.map((e) => [e.sheet, e.row, e.column])).toEqual([['품목', 4, '품목구분'], ['품목', 3, '품목코드'], ['BOM', 3, '부품코드']]);
 		expect(await db().$count(items)).toBe(before);
 	});
-	it('기초재고를 승인된 재고 조정으로 만든다', async () => {
+	it('기초재고를 확정된 재고 조정으로 만든다', async () => {
 		const row = (more = {}) => ({ 일자: '2027-01-01', 창고코드: 'WH-01', 품목코드: 'RM-201', 수량: 5, ...more });
 		const rows = [row(), row({ 로트번호: 'OLD-1', 유효기한: '2027-06-30' }), row({ 창고코드: 'WH-02', 품목코드: 'SM-302', 수량: 1.5 })];
 		expect((await importWorkbook(actor, await book({ 기초재고: rows }), () => true)).counts).toEqual({ 기초재고: 3 });

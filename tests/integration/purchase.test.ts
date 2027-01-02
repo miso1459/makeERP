@@ -61,7 +61,7 @@ describe('발주와 입고', () => {
 		expect((await read('purchase_order', saved.id)).lines[0].price).toBe('32000');
 		const seen = (await readDoc(db(), 'purchase_order', saved.id, { price: false }))!;
 		expect(JSON.stringify([seen, await listDocs(db(), 'purchase_order', { from: '2027-01-01', to: '2027-12-31', price: false }), await listSources(db(), 'receipt', { partner_id: null, warehouse_id: null, date: '2027-12-31', price: false }), await listOpenLines(db(), ['purchase_order'], '2027-01-01', false)])).not.toMatch(/price|amount/);
-		await refuses(confirmDoc({ ...who, access: { ...who.access, approve: false } }, 'purchase_order', saved.id, undefined), /모듈 관리자만/, 403);
+		await refuses(confirmDoc({ ...who, access: { ...who.access, confirm: false } }, 'purchase_order', saved.id, undefined), /확정할 권한이 없습니다/, 403);
 	});
 });
 
@@ -93,7 +93,7 @@ describe('검사와 반품', () => {
 });
 
 describe('단가', () => {
-	it('진단가로 승인하면 이력을 만들고 취소하면 되돌린다', async () => {
+	it('진단가로 확정하면 이력을 만들고 취소하면 되돌린다', async () => {
 		const a = await order(wood, board, '1', { price: '33000' });
 		expect(await priceAt('2027-01-02')).toBe('33000');
 		const b = await order(wood, board, '1', { price: '34000' });

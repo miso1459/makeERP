@@ -8,6 +8,7 @@
 	import { gridText } from '#lib/grid-locale.ts';
 	import Badge from './Badge.svelte';
 	import CheckCell from './CheckCell.svelte';
+	import CheckHead from './CheckHead.svelte';
 
 	let {
 		rows,
@@ -16,6 +17,7 @@
 		selected = null,
 		onselect,
 		onedit,
+		oncheck,
 		height = 320,
 		filter = true,
 		paged = false,
@@ -30,6 +32,8 @@
 		onselect?: (row: GridRow) => void;
 		/** 셀을 고쳤을 때. 부모가 rows를 바꿔야 반영된다. */
 		onedit?: (key: unknown, field: string, value: unknown) => void;
+		/** 체크 열을 누르거나, 제목의 전체선택으로 보이는 줄을 모두 바꿀 때. 없으면 체크를 바꿀 수 없다. */
+		oncheck?: (keys: unknown[], field: string, value: boolean) => void;
 		height?: number | string;
 		filter?: boolean;
 		paged?: boolean;
@@ -89,12 +93,19 @@
 				}
 			}),
 			...(col.type === 'check' && {
+				header: () =>
+					renderComponent(CheckHead, {
+						label: col.header,
+						count: () => ({ all: oncheck ? rows.length : 0, on: rows.filter((r) => r[col.field]).length }),
+						onchange: (value: boolean) => oncheck?.(rows.map((r) => r[rowKey]), col.field, value)
+					}),
 				cell: (ctx) => {
 					const row = original(ctx.row.original);
 					return renderComponent(CheckCell, {
 						label: col.header,
 						checked: !!row[col.field],
-						onchange: (value: boolean) => onedit?.(row[rowKey], col.field, value)
+						disabled: !oncheck,
+						onchange: (value: boolean) => oncheck?.([row[rowKey]], col.field, value)
 					});
 				}
 			}),
@@ -168,6 +179,10 @@
 	}
 	.erp-grid :global(.sv-grid-filter-row-control input::placeholder) {
 		color: transparent;
+	}
+	/* 체크 열은 정렬할 일이 없어 제목의 단추를 감추고 전체선택만 둔다. */
+	.erp-grid :global(.sv-grid-header-custom ~ .sv-grid-col-menu-btn) {
+		display: none;
 	}
 	.erp-grid :global(td.cell-edit) {
 		background: color-mix(in oklab, var(--info-bg) 35%, var(--bg));

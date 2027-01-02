@@ -20,7 +20,7 @@ const order = (qty: string) => doc('subcontract_order', { doc_date: '2027-01-02'
 const head = (doc_date: string) => ({ doc_date, partner_id: welder, warehouse_id: w1 });
 let first: { id: number; no: string };
 
-it('승인하면 사급대상을 고정한다', async () => {
+it('확정하면 사급대상을 고정한다', async () => {
 	first = await order('100');
 	const line = (await read('subcontract_order', first.id)).lines[0].id as number;
 	const detail = await readOrderDetail(db(), 'subcontract_order', [line], true);

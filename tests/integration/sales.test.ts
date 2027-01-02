@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../../src/lib/server/db/index.ts';
 import { listCandidates, saveClosing, listClosings } from '../../src/lib/server/docs/closing.ts';
 import { listItems, saveItem } from '../../src/lib/server/master/items.ts';
+import { MODULES } from '../../src/lib/screens.ts';
+import { combine } from '../../src/lib/server/permissions.ts';
 import { homeCounts } from '../../src/lib/server/queries/home.ts';
 import { closeStock } from '../../src/lib/server/stock/closing.ts';
 import { traceLot } from '../../src/lib/server/stock/trace.ts';
@@ -147,5 +149,5 @@ it('수주 1건을 발주, 외주, 생산, 출고, 매출까지 처리하고 로
 	await saveClosing(actor, 'sales', { partner_id: shop, month: '2027-01', lines: all.filter((l) => l.no === sh.no).map((l) => l.id) });
 	expect((await listClosings(db(), 'sales'))[0].amount).toBe('1800000');
 	await refuses(cancel(sh.id), /마감을 먼저/);
-	expect((await homeCounts(db(), () => true)).map((c) => c.label)).toHaveLength(7);
+	expect((await homeCounts(db(), combine(MODULES.map((m) => ({ module: m.id, grade: 'admin', screens: {} }))))).map((c) => c.label)).toHaveLength(9);
 });

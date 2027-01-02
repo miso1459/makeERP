@@ -48,9 +48,10 @@
 		form.notice = null;
 		await goto(`?${new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]))}`, { reset: false });
 	}
-	const toggle = (key: unknown) => {
+	const check = (keys: unknown[], _: string, on: boolean) => {
 		const next = new Set(skipped);
-		if (!next.delete(key as number)) next.add(key as number);
+		for (const key of keys as number[]) if (on) next.delete(key);
+		else next.add(key);
 		skipped = next;
 	};
 	async function save() {
@@ -126,7 +127,7 @@
 				<label class="ml-auto flex items-center gap-2">비고<input class="field w-60!" disabled={!data.writable} bind:value={form.value.remark} /></label>
 			{:else if data.closing!.remark}<span class="note">{data.closing!.remark}</span>{/if}
 		</section>
-		<Grid label="마감 내용" {rows} columns={LINES} height={320} filter={false} onedit={data.partner && data.writable ? toggle : undefined} />
+		<Grid label="마감 내용" {rows} columns={LINES} height={320} filter={false} oncheck={data.partner && data.writable ? check : undefined} />
 		{#if data.partner}<p class="note">체크를 뺀 줄은 다음 마감에 다시 나옵니다. 가단가인 줄은 진단가로 바꾼 뒤 넣을 수 있습니다.</p>{/if}
 	{/if}
 </Screen>

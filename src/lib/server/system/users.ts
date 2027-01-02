@@ -139,7 +139,7 @@ export async function resetMfa(tx: Tx, actor: Actor, id: number) {
 			totp_fail_count: 0,
 			totp_locked_until: null
 		})
-		.where(and(eq(users.id, id), ne(users.is_test, true)));
+		.where(eq(users.id, id));
 	await tx.delete(sessions).where(eq(sessions.user_id, id));
 	await audit(tx, actor, { table: 'users', rowId: id, action: 'mfa_reset' });
 }

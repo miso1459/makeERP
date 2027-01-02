@@ -152,6 +152,41 @@ export function sourceColumns(kind: DocKindId): Col[] {
 	];
 }
 
+/** 일괄 처리 화면의 열 */
+export function batchColumns(kind: DocKindId): Col[] {
+	const back = kind.endsWith('_return');
+	const inbound = kind === 'receipt' || kind === 'subcontract_receipt';
+	return [
+		{ field: 'checked', header: '선택', width: 50, align: 'center', type: 'check' },
+		SOURCE,
+		...(back ? [] : [{ ...DUE, width: 110, edit: false }]),
+		{ field: 'partner_name', header: docKind(kind).partner!.label, width: 125 },
+		...ITEM,
+		UNIT,
+		LEFT,
+		...(kind === 'shipment' ? [{ field: 'stock', header: '가용 재고', width: 105, type: 'number' } as Col] : []),
+		{ ...QTY, header: back ? '반품 수량' : kind === 'shipment' ? '출고 수량' : '입고 수량', width: 115 },
+		{ field: 'draft_qty', header: '작성 중', width: 90, type: 'number' },
+		...(kind === 'purchase_return' ? [STATE] : []),
+		{ ...LOT, edit: kind === 'purchase_return' ? false : hasLot },
+		...(inbound
+			? [
+					{ field: 'vendor_lot', header: '업체 로트번호', width: 135, edit: true },
+					{ field: 'expiry', header: '유효기한', width: 125, type: 'date', align: 'center', edit: hasLot } as Col
+				]
+			: []),
+		{ field: 'doc_date', header: '원전표일', width: 110, type: 'date', align: 'center' },
+		REMARK
+	];
+}
+export const BATCH_NOTE: Partial<Record<DocKindId, string>> = {
+	receipt: '아직 입고하지 않은 발주를 골라 한 번에 입고합니다.',
+	subcontract_receipt: '아직 입고하지 않은 외주 발주를 골라 한 번에 입고합니다.',
+	shipment: '아직 출고하지 않은 수주를 골라 한 번에 출고합니다.',
+	purchase_return: '입고한 자재와 외주 가공품을 골라 한 번에 반품합니다.',
+	sales_return: '출고한 제품을 골라 한 번에 반품받습니다.'
+};
+
 /** 불러오기 단추의 이름. 없으면 품목을 직접 넣는다. */
 export const SOURCE_NAME: Partial<Record<DocKindId, string>> = {
 	receipt: '발주 불러오기',

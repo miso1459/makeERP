@@ -17,17 +17,13 @@ export async function seedBase() {
 					.values({
 						module: module.id,
 						grade: grade.id,
-						name: `${module.name} ${grade.name}`,
-						can_price: grade.price,
-						can_confirm: grade.confirm,
-						can_approve: grade.approve,
-						can_edit_others: grade.editOthers
+						name: `${module.name} ${grade.name}`
 					})
 					.onConflictDoNothing();
 
 		await tx
 			.insert(settings)
-			.values({ auto_confirm: Object.fromEntries(AUTO_CONFIRM.map((a) => [a.id, true])) })
+			.values({ auto_confirm: Object.fromEntries(AUTO_CONFIRM.map((a) => [a.id, a.on])) })
 			.onConflictDoNothing();
 
 		const [exists] = await tx.select().from(users).where(eq(users.is_test, true));

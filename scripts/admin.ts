@@ -10,14 +10,15 @@ import { resetMfa } from '#lib/server/system/users.ts';
 const USAGE = `사용법: npm run admin -- <명령>
   grant-admin <이메일>   시스템 관리자 권한을 주고 "사용" 상태로 바꿉니다.
   reset-mfa <이메일>     2단계 인증 등록을 지우고 로그아웃시킵니다.
+                         테스트 관리자는 test@localhost입니다.
   allow-external         시스템 메뉴의 외부접속을 허용합니다.`;
 const actor: Actor = { userId: null, source: 'cli' };
 
-async function findUser(tx: Tx, email: string) {
+async function findUser(tx: Tx, email: string, tester = false) {
 	const found = await tx
 		.select()
 		.from(users)
-		.where(and(eq(users.email, email), eq(users.is_test, false)));
+		.where(and(eq(users.email, email), tester ? undefined : eq(users.is_test, false)));
 	if (found.length !== 1)
 		throw new Error(`이메일이 ${email}인 사용자가 ${found.length}명입니다. 1명일 때만 쓸 수 있습니다.`);
 	return found[0];
@@ -48,7 +49,7 @@ try {
 	const message = await save(async (tx) => {
 		if (command === 'grant-admin' && email) return grantAdmin(tx, email);
 		if (command === 'reset-mfa' && email) {
-			await resetMfa(tx, actor, (await findUser(tx, email)).id);
+			await resetMfa(tx, actor, (await findUser(tx, email, true)).id);
 			return `${email}의 2단계 인증을 지웠습니다. 다음 로그인 때 새로 등록합니다.`;
 		}
 		if (command === 'allow-external') {

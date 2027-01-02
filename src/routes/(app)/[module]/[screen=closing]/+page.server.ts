@@ -36,12 +36,12 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 				? await listCandidates(db(), kind, partner.id as number, `${month}-01`)
 				: [],
 		carry_in: partner ? ((await lastClosing(db(), kind, partner.id as number))?.carry_out ?? '0') : '0',
-		writable: access.scope === 'write' && access.approve
+		writable: access.scope === 'write' && access.close
 	};
 };
 
 const allowed = (access: ScreenAccess) => {
-	if (!access.approve) throw new AppError('마감은 모듈 관리자만 할 수 있습니다.', {}, 403);
+	if (!access.close) throw new AppError('마감할 권한이 없습니다.', {}, 403);
 };
 export const actions = {
 	save: screenAction(screenOf, 'write', async (input, { actor, access, event }) => {

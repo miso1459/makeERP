@@ -87,7 +87,7 @@ export const supply_issue: Handler = {
 				from docs d join doc_lines l on l.doc_id = d.id where l.id in ${parts.map((l) => l.source_line_id)}
 			`)) as unknown as { no: string; status: string; partner_id: number; doc_date: string; is_closed: boolean }[];
 			for (const o of orders) {
-				if (o.status !== 'confirmed' || o.is_closed) throw new AppError(`${o.no}은 승인되어 있거나 진행 중인 외주 발주가 아닙니다.`);
+				if (o.status !== 'confirmed' || o.is_closed) throw new AppError(`${o.no}은 확정되어 진행 중인 외주 발주가 아닙니다.`);
 				if (o.partner_id !== doc.partner_id) throw new AppError(`${o.no}은 다른 외주처의 발주입니다.`);
 				if (o.doc_date > doc.doc_date) throw new AppError(`${o.no}의 발주일보다 빠른 날짜로는 출고할 수 없습니다.`);
 			}

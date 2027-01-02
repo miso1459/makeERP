@@ -1,13 +1,15 @@
 import { asc, eq } from 'drizzle-orm';
-import { docKindOf, type DocKindId } from '#lib/doc-kinds.ts';
+import { docKindOf, isAuto, type DocKindId } from '#lib/doc-kinds.ts';
 import { readPeriod } from '#lib/period.ts';
 import type { ScreenId } from '#lib/screens.ts';
 import { screenAction } from '#lib/server/action.ts';
 import { db } from '#lib/server/db/index.ts';
 import { defect_types, warehouses } from '#lib/server/db/schema.ts';
 import { cancelDoc, closeDoc, confirmDoc, removeDoc, saveDoc } from '#lib/server/docs/core.ts';
+import { fillDoc } from '#lib/server/docs/fill.ts';
 import { listDocs, listSources, previewParts, pricesOn, readDoc, readOrderDetail } from '#lib/server/docs/queries.ts';
 import { Input, today } from '#lib/server/input.ts';
+import { loadSettings } from '#lib/server/settings.ts';
 import type { RequestEvent } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 
@@ -25,6 +27,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		period,
 		rows: await listDocs(db(), kind, { ...period, price: access.price }),
 		doc,
+		fill: access.scope === 'write' ? await fillDoc(db(), kind, url.searchParams) : null,
 		detail: doc && (await readOrderDetail(db(), kind, doc.lines.map((l) => l.id as number), access.price)),
 		warehouses: await db()
 			.select({ id: warehouses.id, name: warehouses.name, kind: warehouses.kind })
@@ -36,6 +39,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 			.map((d) => ({ value: String(d.id), label: d.name })),
 		today: now,
 		access,
+		auto: isAuto(kind, (await loadSettings(db())).auto_confirm),
 		mine: !doc || doc.head.created_by === locals.user!.id || access.editOthers
 	};
 };

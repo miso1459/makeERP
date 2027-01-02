@@ -50,7 +50,7 @@
 					{ value: 'all', label: '모두' }
 				]}
 				bind:value={form.value.mfa_target}
-				hint="켜면 대상자가 다음 화면부터 인증 앱을 등록해야 합니다. 관리자는 어느 모듈이든 관리자 권한을 가진 사람입니다."
+				hint="켜면 대상자가 다음 화면부터 인증 앱을 등록해야 합니다. 관리자는 어느 모듈이든 관리자 권한을 가진 사람입니다. 테스트 로그인에도 적용합니다."
 			/>
 		</section>
 		<section class="card flex flex-col gap-3">
@@ -87,7 +87,7 @@
 	<section class="flex flex-col gap-2">
 		<div class="flex items-center gap-2">
 			<h2 class="font-semibold">자동확정</h2>
-			<span class="note">켜면(기본) 저장과 동시에 확정합니다. 수주, 발주, 재고조정은 관리자가 승인하므로 대상이 아닙니다.</span>
+			<span class="note">켜면 사용자가 저장할 때 바로 확정합니다. 관리자가 따로 확정하지 않아도 됩니다. 끄면 확정 권한이 있는 사람이 확정합니다.</span>
 			<button
 				type="button"
 				class="btn ml-auto"
@@ -107,12 +107,12 @@
 						<td>{row.module}</td>
 						<td>{row.name}</td>
 						<td><input type="checkbox" class="size-4 accent-primary" aria-label="{row.name} 자동확정" disabled={locked} bind:checked={form.value.auto_confirm[row.id]} /></td>
-						<td>{form.value.auto_confirm[row.id] ? '바로 확정' : '작성 중으로 저장'}</td>
+						<td>{form.value.auto_confirm[row.id] ? '바로 확정' : '작성 상태로 저장, 관리자가 확정'}</td>
 						<td>{row.effect}</td>
 					</tr>
 				{/each}
 			</tbody>
 		</table>
-		<p class="note">확정 조건에 맞지 않으면 작성 중으로 저장하고 이유를 알려 줍니다. 설정을 바꿔도 이미 저장한 전표는 그대로입니다.</p>
+		<p class="note">확정 조건에 맞지 않으면 작성 상태로 저장하고 이유를 알려 줍니다. 설정을 바꿔도 이미 저장한 전표는 그대로입니다. 공정 실적과 검사는 늘 저장하면서 확정합니다. 확정 권한이 없는 사람은 자동확정된 전표만 확정을 취소할 수 있습니다.</p>
 	</section>
 </Screen>

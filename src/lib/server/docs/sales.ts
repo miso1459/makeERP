@@ -1,7 +1,9 @@
 import { eq, sql } from 'drizzle-orm';
 import { amountOf, divide, fromQty, min, toQty } from '../../qty.ts';
-import { doc_lines } from '../db/schema.ts';
+import { updateRow } from '../crud.ts';
+import { doc_lines, docs } from '../db/schema.ts';
 import { AppError, fieldError } from '../errors.ts';
+import { openDay } from '../stock/post.ts';
 import { checkRemaining, findLot, type Context, type Handler, type Line } from './core.ts';
 import { needSource, orderHandler } from './purchase.ts';
 import { listPending } from './quality.ts';
@@ -14,11 +16,26 @@ async function held(c: Context, line: Line) {
 	return c.post.netOf([line.id, ...checks.map((x) => x.id)], 'hold');
 }
 
+/** 검사하는 동안 출고일이 있는 달을 마감했으면 출고일을 마감하지 않은 날로 바꾼다. */
+async function leaveClosedMonth(c: Context): Promise<string | null> {
+	const open = await openDay(c.tx);
+	if (!open || c.doc.doc_date >= open) return null;
+	const [last] = (await c.tx.execute(sql`
+		select max(d.doc_date)::text as day from doc_lines l join docs d on d.id = l.doc_id
+		where d.kind = 'inspection' and d.status = 'confirmed' and l.source_line_id in ${c.lines.map((l) => l.id)}
+	`)) as unknown as { day: string | null }[];
+	const day = last.day && last.day > open ? last.day : open;
+	c.doc = await updateRow(c.tx, c.actor, docs, c.doc, { doc_date: day });
+	c.post.doc = c.doc;
+	return day;
+}
+
 export const shipment: Handler = {
 	prepare: (p) => needSource(p, ['sales_order'], '수주'),
 	async confirm(c) {
-		const { tx, doc, post } = c;
+		const { tx, post } = c;
 		await checkRemaining(c);
+		const { doc } = c;
 		const warehouse_id = doc.warehouse_id!;
 		if (doc.status === 'waiting') {
 			for (const line of c.lines) {
@@ -43,6 +60,7 @@ export const shipment: Handler = {
 			if (waiting.length)
 				throw new AppError(`출하검사를 마치지 않은 품목이 있습니다: ${[...new Set(waiting.map((w) => w.item_code))].join(', ')}`);
 		}
+		const moved = reserved && (await leaveClosedMonth(c));
 		const short: string[] = [];
 		for (const line of c.lines) {
 			const item = c.items.get(line.item_id)!;
@@ -65,9 +83,14 @@ export const shipment: Handler = {
 				.set({ qty, base_qty: fromQty(passed), amount: line.price === null ? null : amountOf(qty, line.price) })
 				.where(eq(doc_lines.id, line.id));
 		}
-		if (short.length) return `합격한 수량만 출고했습니다: ${short.join(', ')}. 나머지는 수주 잔량에 남습니다.`;
+		return [
+			moved && `요청한 달을 마감해 출고일을 ${moved}로 바꿨습니다.`,
+			short.length && `합격한 수량만 출고했습니다: ${short.join(', ')}. 나머지는 수주 잔량에 남습니다.`
+		]
+			.filter(Boolean)
+			.join(' ');
 	},
-	/** 검사 결과는 남긴다. 불합격품은 불량 재고에 두고 합격품만 가용으로 돌아간다. */
+	/** 검사 결과는 남긴다. 불합격품은 불량 재고에 두고 합격품만 가용으로 돌아간다. 검사 요청을 되돌린 날에 쌓는다. */
 	async canceled({ tx, post, lines }) {
 		const failed = (await tx.execute(sql`
 			select g.line_id, l.source_line_id::int as source, g.item_id::int as item_id, g.warehouse_id::int as warehouse_id, g.lot_id::int as lot_id, sum(g.qty)::text as qty
@@ -76,10 +99,13 @@ export const shipment: Handler = {
 			group by 1, 2, 3, 4, 5 having sum(g.qty) <> 0
 		`)) as unknown as { source: number; item_id: number; warehouse_id: number; lot_id: number | null; qty: string }[];
 		for (const { source, qty, ...row } of failed)
-			await post.add([
+			await post.add(
+				[
 				{ line_id: source, item_id: row.item_id, warehouse_id: row.warehouse_id, lot_id: row.lot_id, state: 'ok', qty: toQty(qty) },
 				{ line_id: source, item_id: row.item_id, warehouse_id: row.warehouse_id, lot_id: row.lot_id, state: 'hold', qty: -toQty(qty) }
-			]);
+				],
+				post.reversedOn!
+			);
 	}
 };
 

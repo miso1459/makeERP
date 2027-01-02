@@ -14,7 +14,6 @@
 		filterRows(rows, keyword, ['source_no', 'item_code', 'item_name', 'partner_name', 'lot_no', 'step_name'])
 	);
 	const chosen = $derived(rows.filter((r) => r.checked));
-	const all = $derived(shown.length > 0 && shown.every((r) => r.checked));
 	const CHECK: Col = { field: 'checked', header: '선택', width: 60, align: 'center', type: 'check' };
 
 	export function open(list: GridRow[]) {
@@ -47,9 +46,6 @@
 				<Search size={16} class="absolute top-2 left-3 text-muted" />
 				<input class="field pl-9!" aria-label="찾기" placeholder="전표번호, 품목, 거래처로 찾기" bind:value={keyword} />
 			</label>
-			<button type="button" class="btn ml-auto" disabled={shown.length === 0} onclick={() => check(new Set(shown.map((r) => r.key)), !all)}>
-				{all ? '모두 빼기' : '모두 고르기'}
-			</button>
 		</div>
 		{#if opened}
 			<Grid
@@ -60,7 +56,7 @@
 				height={380}
 				filter={false}
 				onselect={(row) => check(new Set([row.key]), !row.checked)}
-				onedit={(key, _, value) => check(new Set([key]), !!value)}
+				oncheck={(keys, _, value) => check(new Set(keys), value)}
 				empty="불러올 내용이 없습니다."
 			/>
 		{/if}

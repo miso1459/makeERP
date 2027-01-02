@@ -20,6 +20,8 @@
 	type Handler = (() => unknown) | false | 0 | '' | null | undefined;
 	let {
 		id,
+		title,
+		desc,
 		notice = null,
 		busy = false,
 		query,
@@ -35,6 +37,9 @@
 		children
 	}: {
 		id: ScreenId;
+		/** 화면 이름과 설명 대신 보일 말 */
+		title?: string;
+		desc?: string;
 		notice?: Notice;
 		busy?: boolean;
 		/** 넘기지 않거나 거짓인 단추는 비활성이 된다. */
@@ -61,7 +66,7 @@
 	}
 </script>
 
-<svelte:head><title>{screen.name} · MakeERP</title></svelte:head>
+<svelte:head><title>{title ?? screen.name} · MakeERP</title></svelte:head>
 <svelte:window onkeydown={shortcut} />
 
 {#snippet button(label: string, Icon: Component<{ size?: number }>, handler: Handler, tone = '')}
@@ -72,8 +77,8 @@
 
 <div class="flex flex-col gap-3 px-6 py-3">
 	<div class="flex flex-wrap items-baseline gap-x-3">
-		<h1 class="border-b-2 border-accent pb-1 text-2xl font-bold text-title">{screen.name}</h1>
-		<p class="text-muted">{screen.desc}</p>
+		<h1 class="border-b-2 border-accent pb-1 text-2xl font-bold text-title">{title ?? screen.name}</h1>
+		<p class="text-muted">{desc ?? screen.desc}</p>
 	</div>
 	<div class="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="표준 단추">
 		{@render button('조회', Search, query)}

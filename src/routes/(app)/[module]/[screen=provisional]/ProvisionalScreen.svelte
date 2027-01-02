@@ -23,7 +23,6 @@
 		)
 	);
 	const chosen = $derived(form.lines.rows.filter((r) => r.checked));
-	const all = $derived(shown.length > 0 && shown.every((r) => r.checked));
 
 	function edit(key: unknown, field: string, value: unknown) {
 		form.lines.edit(key, field, value);
@@ -40,7 +39,7 @@
 		{ field: 'qty', header: '수량', width: 95, type: 'number' },
 		{ field: 'done_qty', header: sale ? '출고 수량' : '입고 수량', width: 110, type: 'number' },
 		{ field: 'price', header: '가단가', width: 105, type: 'number' },
-		{ field: 'new_price', header: '확정 단가', width: 115, type: 'number', edit: data.writable, required: true },
+		{ field: 'new_price', header: '진단가', width: 115, type: 'number', edit: data.writable, required: true },
 		{ field: 'today_price', header: '오늘 적용 단가', width: 130, type: 'number' }
 	]);
 	async function save() {
@@ -62,9 +61,6 @@
 		<span class="note">{sale ? '수주일' : '발주일'}</span>
 		<input type="date" class="field w-40!" aria-label="시작일" bind:value={from} /> ~
 		<input type="date" class="field w-40!" aria-label="종료일" bind:value={to} />
-		<button type="button" class="btn ml-auto" disabled={shown.length === 0 || !data.writable} onclick={() => shown.forEach((r) => form.lines.edit(r.key, 'checked', !all))}>
-			{all ? '모두 빼기' : '모두 고르기'}
-		</button>
 	</div>
 	<SearchBar bind:keyword placeholder="업체, 품목, 전표번호로 찾기" excel={false} />
 	<Grid
@@ -75,7 +71,8 @@
 		height="calc(100vh - 330px)"
 		filter={false}
 		onedit={data.writable ? edit : undefined}
+		oncheck={data.writable ? (keys, field, value) => keys.forEach((key) => form.lines.edit(key, field, value)) : undefined}
 		empty="가단가인 {sale ? '수주' : '발주'}가 없습니다."
 	/>
-	<p class="note">확정 단가는 원래 {sale ? '수주일' : '발주일'}부터 적용하는 단가 이력이 됩니다. 이미 마감한 전표가 이어져 있으면 바꿀 수 없습니다.</p>
+	<p class="note">진단가는 원래 {sale ? '수주일' : '발주일'}부터 적용하는 단가 이력이 됩니다. 이미 마감한 전표가 이어져 있으면 바꿀 수 없습니다.</p>
 </Screen>

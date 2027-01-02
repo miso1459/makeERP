@@ -60,7 +60,7 @@ export type DocHead = {
 	id: number; version: number; kind: DocKindId; no: string; doc_date: string; status: string; shown_status: string;
 	partner_id: number | null; partner_code: string; partner_name: string; warehouse_id: number | null; to_warehouse_id: number | null;
 	warehouse_name: string; to_warehouse_name: string;
-	is_closed: boolean; remark: string; created_by: number | null; created_name: string; confirmed_name: string; confirmed_at: string | null; copied_no: string;
+	is_closed: boolean; auto_confirmed: boolean; remark: string; created_by: number | null; created_name: string; confirmed_name: string; confirmed_at: string | null; copied_no: string;
 };
 
 export async function readDoc(reader: Reader, kind: DocKindId, id: number, { price }: { price: boolean }) {
@@ -71,7 +71,7 @@ export async function readDoc(reader: Reader, kind: DocKindId, id: number, { pri
 		select d.id::int as id, d.version, d.kind, d.no, d.doc_date::text as doc_date, d.status, ${DONE} as shown_status,
 			d.partner_id::int as partner_id, p.code as partner_code, p.name as partner_name,
 			d.warehouse_id::int as warehouse_id, d.to_warehouse_id::int as to_warehouse_id, w.name as warehouse_name, w2.name as to_warehouse_name,
-			d.is_closed, d.remark, d.created_by::int as created_by, u.name as created_name, cu.name as confirmed_name, d.confirmed_at, o.no as copied_no
+			d.is_closed, d.auto_confirmed, d.remark, d.created_by::int as created_by, u.name as created_name, cu.name as confirmed_name, d.confirmed_at, o.no as copied_no
 		from docs d left join partners p on p.id = d.partner_id left join users u on u.id = d.created_by left join users cu on cu.id = d.confirmed_by
 		left join docs o on o.id = d.copied_from left join warehouses w on w.id = d.warehouse_id left join warehouses w2 on w2.id = d.to_warehouse_id
 		where d.id = ${id} and d.kind = ${kind}`
@@ -116,12 +116,25 @@ export async function readOrderDetail(reader: Reader, kind: DocKindId, lineIds: 
 	return { parts, steps: [...(await stepStates(reader, lineIds)).values()].flat() };
 }
 
-type Filter = { partner_id: number | null; warehouse_id: number | null; date: string; price: boolean };
+type Filter = {
+	partner_id: number | null; warehouse_id: number | null; date: string; price: boolean;
+	/** 일괄 처리: 작성 중인 수량을 함께 읽고, 원전표의 날짜나 줄로 좁힌다. */
+	batch?: { from?: string; to?: string; lines?: number[] };
+};
+export const SOURCE_LIMIT = 2000;
 
 /** 불러올 수 있는 줄. 전표 줄과 같은 이름의 열을 주므로 그대로 줄이 된다. */
 export async function listSources(reader: Reader, kind: DocKindId, f: Filter): Promise<Row[]> {
 	const mine = f.partner_id ? sql`and d.partner_id = ${f.partner_id}` : sql``;
 	const priced = f.price ? sql`, trim_scale(l.price)::text as price, l.price_kind` : sql``;
+	const { batch } = f;
+	const narrow = batch
+		? sql`${batch.lines ? sql`and l.id in ${batch.lines}` : sql``} ${batch.from ? sql`and d.doc_date >= ${batch.from}` : sql``} ${batch.to ? sql`and d.doc_date <= ${batch.to}` : sql``}`
+		: sql``;
+	const extra = batch
+		? sql`, (select trim_scale(coalesce(sum(c.qty), 0))::text from doc_lines c join docs cd on cd.id = c.doc_id where c.source_line_id = l.id and cd.kind = ${kind} and cd.status = 'draft') as draft_qty
+			${kind === 'shipment' ? sql`, (select json_object_agg(s.warehouse_id, s.qty) from (select warehouse_id, trim_scale(sum(qty))::text as qty from stock where item_id = l.item_id and state = 'ok' group by 1) s) as stocks` : sql``}`
+		: sql``;
 	/** 앞 전표의 줄마다 남은 수량 */
 	const lines = (from: string[], left: SQL, more = sql``, where = sql``) =>
 		run(
@@ -130,10 +143,10 @@ export async function listSources(reader: Reader, kind: DocKindId, f: Filter): P
 			select * from (
 				select l.id::text as key, l.id::int as source_line_id, d.no as source_no, d.doc_date::text as doc_date, l.due_date::text as due_date, d.partner_id::int as partner_id, p.code as partner_code,
 					p.name as partner_name, l.item_id::int as item_id, i.code as item_code, i.name as item_name, i.spec, i.unit as item_unit, i.lot_mode,
-					l.unit, trim_scale(l.factor)::text as factor, trim_scale(${left})::text as left_qty, trim_scale(${left})::text as qty ${priced} ${more}
+					l.unit, trim_scale(l.factor)::text as factor, trim_scale(${left})::text as left_qty, trim_scale(${left})::text as qty ${priced} ${more} ${extra}
 				from doc_lines l join docs d on d.id = l.doc_id join items i on i.id = l.item_id left join partners p on p.id = d.partner_id
-				where d.kind in ${from} and d.status = 'confirmed' and not d.is_closed and d.doc_date <= ${f.date} ${mine} ${where}
-			) x where x.left_qty::numeric > 0 order by x.due_date nulls last, x.source_no, x.source_line_id limit 2000`
+				where d.kind in ${from} and d.status = 'confirmed' and not d.is_closed and d.doc_date <= ${f.date} ${mine} ${where} ${narrow}
+			) x where x.left_qty::numeric > 0 order by x.due_date nulls last, x.source_no, x.source_line_id limit ${SOURCE_LIMIT}`
 		);
 	switch (kind) {
 		case 'receipt':

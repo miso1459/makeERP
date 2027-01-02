@@ -3,6 +3,7 @@ import { toQty } from '../../qty.ts';
 import type { Reader } from '../db/index.ts';
 import { doc_lines } from '../db/schema.ts';
 import { AppError } from '../errors.ts';
+import { openDay } from '../stock/post.ts';
 import { findLot, type Handler } from './core.ts';
 import { checkSteps } from './production.ts';
 
@@ -91,13 +92,14 @@ export const inspection: Handler = {
 			if (target.kind === 'process') continue;
 			const row = { line_id: line.id, item_id: item.id, warehouse_id: target.warehouse_id!, lot_id: target.lot_id };
 			if (target.kind === 'ship') {
-				// 수불 날짜는 출고일이다. 그래야 출고일에 출하대기가 모자라지 않는다.
+				// 수불 날짜는 출고일이다. 그래야 출고일에 출하대기가 모자라지 않는다. 그달을 마감했으면 검사일이다.
+				const open = await openDay(tx);
 				await post.add(
 					[
 						{ ...row, state: 'hold', qty: -fail },
 						{ ...row, state: 'bad', qty: fail }
 					],
-					target.doc_date
+					open && target.doc_date < open ? doc.doc_date : target.doc_date
 				);
 			} else
 				await post.add([

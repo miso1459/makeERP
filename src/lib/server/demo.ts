@@ -2,6 +2,8 @@ import { eq } from 'drizzle-orm';
 import type { Actor } from './audit.ts';
 import { db } from './db/index.ts';
 import { item_processes, items, partners, users } from './db/schema.ts';
+import { today } from './input.ts';
+import { saveNotice } from './queries/notices.ts';
 import { defectCodes, processCodes } from './master/codes.ts';
 import { saveBom } from './master/bom.ts';
 import { saveCompany } from './master/company.ts';
@@ -89,6 +91,12 @@ export async function seedDemo(): Promise<boolean> {
 		['O-001', '연습 용접', 'is_subcontractor']
 	])
 		await savePartner(actor, { code, name, [role]: true, ...on });
+
+	for (const [title, body, is_pinned] of [
+		['MakeERP를 연습용으로 열었습니다', '들어 있는 품목과 전표는 모두 가상 자료입니다.\n마음껏 고치고 지워 보세요.', true],
+		['월말 재고실사 안내', '매월 마지막 근무일에 재고실사를 합니다.\n실사를 마친 뒤 월 재고 마감을 합니다.', false]
+	] as const)
+		await saveNotice(actor, { title, body, is_pinned, posted_on: today() });
 
 	const ids = new Map<string, number>();
 	for (const [code, name, spec, category, unit, procurement] of ITEMS)

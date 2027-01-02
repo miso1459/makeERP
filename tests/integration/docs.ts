@@ -12,7 +12,7 @@ export let who: Who;
 export let actor: Actor;
 export async function start() {
 	actor = await resetDb();
-	who = { actor, access: { scope: 'write', price: true, confirm: true, approve: true, editOthers: true } };
+	who = { actor, access: { scope: 'write', price: true, confirm: true, close: true, editOthers: true } };
 }
 
 /** 코드로 번호를 찾는다. 창고 코드와 품목 코드는 겹치지 않는다. */

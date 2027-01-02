@@ -55,6 +55,7 @@ export const DOC_STATUS = choices({
 });
 export const CLOSING_KIND = choices({ purchase: '자재 매입', subcontract: '외주 매입', sales: '매출' });
 export const CHECK_KIND = choices({ in: '수입', process: '공정', final: '최종', ship: '출하' });
+export const NOTICE_STATE = choices({ on: ['게시 중', 'ok'], later: ['예정', 'info'], over: ['끝남', 'plain'] });
 export const TARGET = choices({ true: '대상', false: '대상 아님' });
 
 export const values = (list: readonly Choice[]) => list.map((c) => c.value);
@@ -62,6 +63,18 @@ export const labelOf = (list: readonly Choice[], value: unknown) =>
 	value === null || value === undefined || value === ''
 		? ''
 		: (list.find((c) => c.value === String(value))?.label ?? String(value));
+
+/** 월 재고 마감에 저장한 월말 수량 */
+export const MONTH_END: Col[] = [
+	{ field: 'item_code', header: '품목코드', width: 125 },
+	{ field: 'item_name', header: '품목명', width: 200 },
+	{ field: 'spec', header: '규격', width: 130 },
+	{ field: 'warehouse_name', header: '창고', width: 150 },
+	{ field: 'state', header: '재고 상태', width: 105, align: 'center', choices: STOCK_STATE },
+	{ field: 'lot_no', header: '로트번호', width: 140 },
+	{ field: 'unit', header: '단위', width: 75, align: 'center' },
+	{ field: 'qty', header: '월말 수량', width: 115, type: 'number' }
+];
 
 const activeCol: Col = { field: 'is_active', header: '사용여부', width: 105, align: 'center', choices: ACTIVE };
 const remarkCol: Col = { field: 'remark', header: '비고', width: 160 };
@@ -112,6 +125,14 @@ export const LIST_COLUMNS = {
 		{ field: 'name', header: '불량명', width: 240 },
 		activeCol,
 		remarkCol
+	],
+	notices: [
+		{ field: 'state', header: '상태', width: 90, align: 'center', choices: NOTICE_STATE },
+		{ field: 'is_pinned', header: '위에 고정', width: 95, align: 'center', choices: choices({ true: ['고정', 'info'], false: '' }) },
+		{ field: 'title', header: '제목', width: 380 },
+		{ field: 'posted_on', header: '게시일', width: 115, type: 'date', align: 'center' },
+		{ field: 'until_on', header: '종료일', width: 115, type: 'date', align: 'center' },
+		{ field: 'author', header: '작성자', width: 130 }
 	],
 	company: [
 		{ field: 'name', header: '회사명', width: 200 },
@@ -184,11 +205,7 @@ export const LIST_COLUMNS = {
 		{ field: 'name', header: '권한명', width: 190 },
 		{ field: 'module_name', header: '모듈', width: 90, align: 'center' },
 		{ field: 'kind', header: '구분', width: 80, align: 'center', choices: choices({ basic: '기본', extra: ['추가', 'info'] }) },
-		{ field: 'scope_name', header: '범위', width: 110, align: 'center' },
-		{ field: 'can_price', header: '단가와 금액', width: 120, align: 'center', choices: choices({ true: '표시', false: '표시 안 함' }) },
-		{ field: 'can_confirm', header: '확정', width: 80, align: 'center', choices: choices({ true: '가능', false: '불가' }) },
-		{ field: 'can_approve', header: '승인과 마감', width: 120, align: 'center', choices: choices({ true: '가능', false: '불가' }) },
-		{ field: 'can_edit_others', header: '다른 사람 전표 수정', width: 165, align: 'center', choices: choices({ true: '가능', false: '불가' }) },
+		{ field: 'scope_name', header: '범위', width: 210 },
 		{ field: 'user_count', header: '사용자 수', width: 120, type: 'number' }
 	]
 } satisfies Record<string, Col[]>;

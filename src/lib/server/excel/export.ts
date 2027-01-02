@@ -1,5 +1,5 @@
 import writeXlsxFile, { type Row } from 'write-excel-file/node';
-import { LIST_COLUMNS, labelOf, type Col } from '../../columns.ts';
+import { LIST_COLUMNS, labelOf, MONTH_END, type Col } from '../../columns.ts';
 import { docListColumns } from '../../doc-columns.ts';
 import { docKindOf } from '../../doc-kinds.ts';
 import { readPeriod } from '../../period.ts';
@@ -19,6 +19,8 @@ import { listRoles } from '../system/roles.ts';
 import { listUsers } from '../system/users.ts';
 import { listDocs } from '../docs/queries.ts';
 import { today } from '../input.ts';
+import { listMonthEnd } from '../stock/closing.ts';
+import { listNotices } from '../queries/notices.ts';
 import { readView } from '../queries/views.ts';
 
 type Rows = Record<string, unknown>[];
@@ -29,6 +31,7 @@ const SOURCES: Record<keyof typeof LIST_COLUMNS, (reader: Reader) => Promise<Row
 	processes: processCodes.list,
 	defects: defectCodes.list,
 	company: async (reader) => [await readCompany(reader)].filter((r) => r !== null),
+	notices: listNotices,
 	routing: listRouting,
 	bom: listBom,
 	'part-lists': listPartLines,
@@ -78,6 +81,7 @@ export async function exportScreen(reader: Reader, screen: ScreenId, url: URL, p
 		const id = screen as ViewId;
 		return toExcel(viewColumns(id, price), (await readView(reader, id, url, price)).rows);
 	}
+	if (screen === 'stock-closing') return toExcel(MONTH_END, await listMonthEnd(reader, Number(url.searchParams.get('id')) || 0));
 	return null;
 }
 

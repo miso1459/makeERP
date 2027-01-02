@@ -81,11 +81,7 @@ export const roles = pgTable(
 		...editable(),
 		module: text().notNull(),
 		grade: text(),
-		name: text().notNull().unique('roles_name_unique'),
-		can_price: boolean().notNull().default(false),
-		can_confirm: boolean().notNull().default(false),
-		can_approve: boolean().notNull().default(false),
-		can_edit_others: boolean().notNull().default(false)
+		name: text().notNull().unique('roles_name_unique')
 	},
 	(t) => [
 		unique('roles_module_grade_unique').on(t.module, t.grade),
@@ -109,7 +105,11 @@ export const role_screens = pgTable(
 			.notNull()
 			.references(() => roles.id, { onDelete: 'cascade' }),
 		screen: text().notNull(),
-		scope: text().notNull()
+		scope: text().notNull(),
+		can_price: boolean().notNull().default(false),
+		can_confirm: boolean().notNull().default(false),
+		can_close: boolean().notNull().default(false),
+		can_edit_others: boolean().notNull().default(false)
 	},
 	(t) => [
 		primaryKey({ columns: [t.role_id, t.screen] }),
@@ -380,7 +380,7 @@ export const prices = pgTable(
 		direction: text().notNull(),
 		start_date: date({ mode: 'string' }).notNull(),
 		price: numeric({ precision: 18, scale: 4 }).notNull(),
-		/** 이 단가를 만든 전표 줄과, 그때 바뀌기 전 단가. 승인을 취소할 때 되돌린다. */
+		/** 이 단가를 만든 전표 줄과, 그때 바뀌기 전 단가. 확정을 취소할 때 되돌린다. */
 		source_line_id: ref().references((): AnyPgColumn => doc_lines.id),
 		prev_price: numeric({ precision: 18, scale: 4 })
 	},
@@ -404,6 +404,17 @@ const qty = () => numeric({ precision: 18, scale: 6 });
 const money = () => numeric({ precision: 18, scale: 0 });
 const day = () => date({ mode: 'string' });
 
+/** 홈 화면에 보이는 공지사항 */
+export const notices = pgTable('notices', {
+	...editable(),
+	title: text().notNull(),
+	body: text().notNull().default(''),
+	posted_on: day().notNull(),
+	/** 비어 있으면 계속 보인다. */
+	until_on: day(),
+	is_pinned: boolean().notNull().default(false)
+});
+
 /** 모든 전표의 머리글. 종류(kind)는 doc-kinds.ts에 있다. */
 export const docs = pgTable(
 	'docs',
@@ -420,7 +431,9 @@ export const docs = pgTable(
 		is_closed: boolean().notNull().default(false),
 		copied_from: ref().references((): AnyPgColumn => docs.id),
 		confirmed_by: ref().references(() => users.id),
-		confirmed_at: at()
+		confirmed_at: at(),
+		/** 저장하면서 자동확정됐거나 확정 권한 없이 확정했다. 확정 권한이 없는 사람은 이런 전표만 취소한다. */
+		auto_confirmed: boolean().notNull().default(false)
 	},
 	(t) => [
 		index('docs_kind_index').on(t.kind, t.doc_date),
@@ -605,6 +618,27 @@ export const stock_closings = pgTable('stock_closings', {
 	...editable(),
 	month: day().notNull().unique()
 });
+
+/** 마감할 때 저장하는 월말 수량. 마감을 취소하면 함께 지운다. */
+export const stock_closing_lines = pgTable(
+	'stock_closing_lines',
+	{
+		id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+		closing_id: ref()
+			.notNull()
+			.references(() => stock_closings.id, { onDelete: 'cascade' }),
+		item_id: ref()
+			.notNull()
+			.references(() => items.id),
+		warehouse_id: ref()
+			.notNull()
+			.references(() => warehouses.id),
+		state: text().notNull(),
+		lot_id: ref().references(() => lots.id),
+		qty: qty().notNull()
+	},
+	(t) => [unique('stock_closing_lines_unique').on(t.closing_id, t.item_id, t.warehouse_id, t.state, t.lot_id).nullsNotDistinct()]
+);
 
 /** 매입·매출 마감. 취소하면 행을 지운다. */
 export const closings = pgTable(

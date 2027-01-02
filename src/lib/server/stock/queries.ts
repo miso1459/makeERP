@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Reader } from '../db/index.ts';
+import { LEFT_SQL } from '../docs/queries.ts';
 
 type Rows = Promise<Record<string, unknown>[]>;
 const run = (reader: Reader, query: ReturnType<typeof sql>) => reader.execute(query) as unknown as Rows;
@@ -56,3 +57,24 @@ export const listLots = (reader: Reader, date: string) =>
 		group by s.item_id, s.warehouse_id, s.lot_id, i.code, i.name, i.unit, w.name, t.lot_no, t.made_date, t.expiry
 		order by i.code, w.name, t.made_date, t.lot_no`
 	);
+
+/** 가용 재고의 합계가 마이너스인 품목과 창고. 사용하지 않는 품목이나 창고는 조정할 수 없어 fixable이 아니다. */
+export const listMinus = (reader: Reader) =>
+	reader.execute(sql`
+		select s.item_id::int as item_id, s.warehouse_id::int as warehouse_id, w.name as warehouse_name, i.is_active and w.is_active as fixable
+		from stock s join items i on i.id = s.item_id join warehouses w on w.id = s.warehouse_id
+		where s.state = 'ok' group by s.item_id, s.warehouse_id, w.name, w.code, i.is_active, w.is_active having sum(s.qty) < 0
+		order by w.code, s.item_id
+	`) as unknown as Promise<{ item_id: number; warehouse_id: number; warehouse_name: string; fixable: boolean }[]>;
+
+/** 안전재고보다 모자란 품목. 검사대기와, 작성 중이거나 확정한 발주와 제조오더의 잔량은 들어올 것으로 보고 뺀다. */
+export const listShort = (reader: Reader) =>
+	reader.execute(sql`
+		select * from (
+			select i.id::int as item_id, i.code as item_code, i.name as item_name, i.spec, i.unit, i.lot_mode, i.procurement,
+				trim_scale(i.safety_stock - coalesce((select sum(s.qty) from stock s where s.item_id = i.id and s.state in ('ok', 'wait')), 0)
+					- coalesce((select sum(greatest(${LEFT_SQL}, 0)) from doc_lines l join docs d on d.id = l.doc_id
+						where l.item_id = i.id and d.kind in ('purchase_order', 'subcontract_order', 'production_order') and d.status in ('draft', 'confirmed') and not d.is_closed), 0))::text as qty
+			from items i where i.is_active and i.safety_stock > 0
+		) x where x.qty::numeric > 0 order by x.item_code
+	`) as unknown as Promise<{ item_id: number; item_code: string; item_name: string; spec: string; unit: string; lot_mode: string; procurement: string; qty: string }[]>;

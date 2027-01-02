@@ -7,7 +7,7 @@ import { checkRemaining, findLot, type Context, type Handler, type Line, type Pr
 import { applyPrices, revertPrices } from './pricing.ts';
 import { returnFreeParts } from './subcontract.ts';
 
-/** 발주, 외주 발주, 수주에서 같다: 승인하면 단가 이력을 만들고 취소하면 되돌린다. */
+/** 발주, 외주 발주, 수주에서 같다: 확정하면 단가 이력을 만들고 취소하면 되돌린다. */
 export function orderHandler(): Handler {
 	return {
 		confirm: ({ tx, actor, doc, lines }) => applyPrices(tx, actor, doc, lines),

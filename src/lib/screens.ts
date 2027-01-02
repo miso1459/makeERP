@@ -12,26 +12,27 @@ export const MODULES = [
 export type ModuleId = (typeof MODULES)[number]['id'];
 export const moduleName = (id: string) => MODULES.find((m) => m.id === id)?.name ?? id;
 
+/** 기본 권한. 모듈의 모든 프로그램에 똑같이 적용한다. 사용자도 자동확정이 켜진 전표는 저장하면 확정된다. */
 export const GRADES = [
-	{ id: 'limited', name: '단순참고자', price: false, confirm: false, approve: false, editOthers: false },
-	{ id: 'viewer', name: '참고자', price: true, confirm: false, approve: false, editOthers: false },
-	{ id: 'user', name: '사용자', price: true, confirm: true, approve: false, editOthers: false },
-	{ id: 'admin', name: '관리자', price: true, confirm: true, approve: true, editOthers: true }
+	{ id: 'limited', name: '단순참고자', scope: 'read', price: false, confirm: false, close: false, editOthers: false },
+	{ id: 'viewer', name: '참고자', scope: 'read', price: true, confirm: false, close: false, editOthers: false },
+	{ id: 'user', name: '사용자', scope: 'write', price: true, confirm: false, close: false, editOthers: true },
+	{ id: 'admin', name: '관리자', scope: 'write', price: true, confirm: true, close: true, editOthers: true }
 ] as const;
 export type GradeId = (typeof GRADES)[number]['id'];
 
 export const SCREENS = [
-	{ id: 'sales-orders', module: 'sales', name: '수주등록', desc: '고객의 주문을 등록하고 승인합니다.' },
+	{ id: 'sales-orders', module: 'sales', name: '수주등록', desc: '고객의 주문을 등록하고 확정합니다.' },
 	{ id: 'shipments', module: 'sales', name: '출고등록', desc: '수주 잔량을 불러와 나누어 출고합니다.' },
 	{ id: 'sales-returns', module: 'sales', name: '매출반품등록', desc: '고객이 돌려보낸 제품을 불량 재고로 받습니다.' },
 	{ id: 'due', module: 'sales', name: '납기현황', desc: '납기별로 아직 출고하지 않은 수량을 봅니다.' },
 	{ id: 'sales-provisional', module: 'sales', name: '수주 가단가 처리', desc: '가단가인 수주의 단가를 고쳐 진단가로 바꿉니다.', price: true },
 	{ id: 'sales-closing', module: 'sales', name: '매출마감', desc: '고객별로 한 달의 출고와 반품을 모아 매출을 정합니다.', price: true },
 	{ id: 'sales-amounts', module: 'sales', name: '매출 내보내기', desc: '매출 마감에 넣은 내역을 엑셀로 내보냅니다.', price: true },
-	{ id: 'purchase-orders', module: 'purchase', name: '자재발주등록', desc: '공급처에 보낼 발주를 등록하고 승인합니다.' },
+	{ id: 'purchase-orders', module: 'purchase', name: '자재발주등록', desc: '공급처에 보낼 발주를 등록하고 확정합니다.' },
 	{ id: 'receipts', module: 'purchase', name: '입고등록', desc: '발주 잔량을 불러와 나누어 입고합니다.' },
 	{ id: 'purchase-returns', module: 'purchase', name: '매입반품등록', desc: '입고한 자재나 외주 가공품을 업체로 돌려보냅니다.' },
-	{ id: 'sub-orders', module: 'purchase', name: '외주발주등록', desc: '외주 발주를 승인하면 외주처에 줄 자재가 정해집니다.' },
+	{ id: 'sub-orders', module: 'purchase', name: '외주발주등록', desc: '외주 발주를 확정하면 외주처에 줄 자재가 정해집니다.' },
 	{ id: 'supply-issues', module: 'purchase', name: '사급출고등록', desc: '외주처에 무상이나 유상으로 자재를 보냅니다.' },
 	{ id: 'sub-receipts', module: 'purchase', name: '외주입고등록', desc: '가공품을 받고 외주처의 무상 자재를 차감합니다.' },
 	{ id: 'open-orders', module: 'purchase', name: '미입고현황', desc: '납기별로 아직 들어오지 않은 수량을 봅니다.' },
@@ -64,16 +65,20 @@ export const SCREENS = [
 	{ id: 'prices', module: 'master', name: '단가이력조회', desc: '거래처와 품목별 단가를 등록하고 이력을 봅니다.', price: true },
 	{ id: 'defects', module: 'master', name: '불량유형등록', desc: '검사와 공정 실적에서 쓸 불량 유형을 등록합니다.' },
 	{ id: 'company', module: 'master', name: '회사정보등록', desc: '출력물에 나오는 우리 회사 정보를 등록합니다.' },
+	{ id: 'notices', module: 'master', name: '공지사항등록', desc: '홈 화면에 보일 공지사항을 등록합니다.', admin: true },
 	{ id: 'import', module: 'master', name: '엑셀가져오기', desc: '품목, 단위환산, 거래처, BOM, 기초재고를 한 번에 등록합니다.' },
 	{ id: 'users', module: 'system', name: '사용자등록', desc: '구글 계정으로 로그인한 사용자에게 모듈별 권한을 줍니다.' },
 	{ id: 'roles', module: 'system', name: '권한등록', desc: '기본 권한을 보고 회사에 필요한 권한을 추가합니다.' },
 	{ id: 'settings', module: 'system', name: '시스템설정', desc: '로그인과 외부접속, 자동확정을 정합니다.' }
-] as const satisfies readonly { id: string; module: ModuleId; name: string; desc: string; price?: true }[];
+] as const satisfies readonly { id: string; module: ModuleId; name: string; desc: string; price?: true; admin?: true }[];
 export type ScreenId = (typeof SCREENS)[number]['id'];
 export const screenPath = (s: { id: string; module: string }) => `/${s.module}/${s.id}`;
 
 /** 단가와 금액이 중심이라 단가를 볼 수 없으면 열 수 없는 화면 */
 export const needsPrice = (screen: object) => 'price' in screen;
+
+/** 등급 가운데 관리자만 저장할 수 있는 화면. 추가 권한으로는 따로 줄 수 있다. */
+export const adminOnly = (screen: object) => 'admin' in screen;
 
 /** 경로에서 화면을 찾는다: /master/items/export → 품목등록 */
 export function screenOfPath(pathname: string) {

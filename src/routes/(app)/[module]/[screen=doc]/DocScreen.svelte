@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import { CheckCheck, CircleStop, Download, Printer, Undo2 } from '@lucide/svelte';
+	import { CheckCheck, CircleStop, Download, ListChecks, Printer, Undo2 } from '@lucide/svelte';
 	import { call } from '#lib/call.ts';
 	import { DOC_STATUS, labelOf, SUPPLY, type Col } from '#lib/columns.ts';
 	import Badge from '#lib/components/Badge.svelte';
@@ -72,8 +72,8 @@
 
 	const head = $derived(data.doc?.head ?? null);
 	const status = $derived(head?.status ?? 'draft');
-	const writable = $derived(data.access.scope === 'write' && data.mine);
-	const open = $derived(writable && status === 'draft');
+	const canWrite = $derived(data.access.scope === 'write');
+	const open = $derived(canWrite && data.mine && status === 'draft');
 	const dirty = $derived(form.dirty || lines.dirty);
 	const shown = $derived(filterRows(data.rows, keyword, ['no', 'partner_name', 'item_text', 'remark'], values));
 	const columns = $derived(
@@ -83,8 +83,10 @@
 	);
 	const selected = $derived(lines.rows.find((r) => r.key === lines.selected));
 	const canConfirm = $derived(
-		writable && (def.mode === 'approve' ? data.access.approve : def.mode === 'instant' || data.access.confirm)
+		canWrite && (data.access.confirm || (data.auto && data.mine))
 	);
+	/** 확정 권한이 없으면 자동확정된 전표만 취소한다. */
+	const canCancel = $derived(canConfirm && (data.access.confirm || !def.auto || !!head?.auto_confirmed));
 	const AUTO_LOT = '로트번호를 비우면 먼저 들어온 로트부터 자동으로 씁니다.';
 	const LOT_HINT: Partial<Record<typeof kind, string>> = {
 		stock_move: AUTO_LOT, supply_issue: AUTO_LOT, shipment: AUTO_LOT, disposal: AUTO_LOT,
@@ -92,7 +94,6 @@
 		subcontract_receipt: '로트번호를 비우면 품목 설정대로 자동으로 만듭니다.',
 		sales_return: '출고를 불러오면 나간 로트로 되돌립니다.'
 	};
-	const word = def.mode === 'approve' ? '승인' : '확정';
 	const sum = (field: string) => {
 		try {
 			return fromQty(lines.rows.reduce((total, r) => total + toQty(r[field]), 0n)).replace(/\B(?=(\d{3})+(?!\d))(?<!\.\d*)/g, ',');
@@ -105,6 +106,25 @@
 	beforeNavigate((nav) => {
 		if (!nav.willUnload && !leave()) nav.cancel();
 	});
+	/** 홈의 할일에서 왔으면 새 전표를 한 번만 채우고, 다시 채우지 않게 주소에서 조건을 뺀다. */
+	let filled = false;
+	const search = () => {
+		const query = new URLSearchParams(page.url.search);
+		query.delete('fill');
+		query.delete('warehouse');
+		return query;
+	};
+	afterNavigate(async () => {
+		const { fill } = data;
+		if (filled || !fill) return;
+		filled = true;
+		const left = search();
+		// 채우기 전에 바꿔야 "저장하지 않은 내용"을 묻지 않는다.
+		await goto(`${page.url.pathname}${left.size ? `?${left}` : ''}`, { shallow: true, replace: true });
+		if (fill.warehouse_id) form.value.warehouse_id = fill.warehouse_id;
+		lines.add(...fill.lines.map(({ key: _, ...r }) => ({ ...common(), ...r, remark: '' })));
+		form.notice = { tone: fill.lines.length ? 'ok' : 'warn', text: fill.notice };
+	});
 	function show() {
 		form.load(headOf());
 		lines.load(data.doc?.lines ?? []);
@@ -112,7 +132,7 @@
 	async function move(id: number | null) {
 		if (!leave()) return;
 		show();
-		const query = new URLSearchParams(page.url.search);
+		const query = search();
 		if (id) query.set('id', String(id));
 		else query.delete('id');
 		await goto(`?${query}`, { reset: false });
@@ -129,22 +149,22 @@
 	async function reload(id: number, notice: typeof form.notice) {
 		show();
 		if (data.doc?.head.id !== id) {
-			const search = new URLSearchParams(page.url.search);
-			search.set('id', String(id));
-			await goto(`?${search}`, { reset: false });
+			const query = search();
+			query.set('id', String(id));
+			await goto(`?${query}`, { reset: false });
 		}
 		show();
 		form.notice = notice;
 	}
 	async function save() {
-		if (def.mode === 'instant' && !confirm('저장하면 바로 반영됩니다. 저장할까요?')) return;
+		if (!def.auto && !confirm('저장하면 바로 반영됩니다. 저장할까요?')) return;
 		const saved = await form.run<{ id: number; no: string; note: string; confirmed: boolean }>(
 			'save',
 			{ ...form.value, lines: lines.rows },
 			''
 		);
 		if (!saved) return;
-		const done = saved.confirmed ? `저장하고 ${word}했습니다.` : '저장했습니다.';
+		const done = saved.confirmed ? '저장하고 확정했습니다.' : '저장했습니다.';
 		await reload(saved.id, { tone: saved.note ? 'warn' : 'ok', text: `${saved.no} ${done} ${saved.note}`.trim() });
 	}
 	async function act(action: string, input: object, done: string) {
@@ -154,7 +174,7 @@
 		await reload(id, { tone: note ? 'warn' : 'ok', text: `${head!.no} ${done} ${note ?? ''}`.trim() });
 	}
 	const cancelDoc = () =>
-		confirm(`${head!.no}의 ${word}을 취소할까요? 취소한 전표는 고칠 수 없고, 복사해서 새로 만들 수 있습니다.`) && act('cancel', {}, `${word}을 취소했습니다.`);
+		confirm(`${head!.no}의 확정을 취소할까요? 취소한 전표는 고칠 수 없고, 복사해서 새로 만들 수 있습니다.`) && act('cancel', {}, '확정을 취소했습니다.');
 	async function remove() {
 		if (!confirm(`${head!.no}을 지울까요?`)) return;
 		const no = head!.no;
@@ -202,6 +222,18 @@
 				...(prices[f.id] && { price: prices[f.id] })
 			}))
 		);
+	}
+	/** 거래처를 고르면 단가가 비어 있는 줄에 그 거래처의 단가를 채운다. */
+	async function pickPartner(p: Found) {
+		Object.assign(form.value, { partner_id: p.id, partner_code: p.code, partner_name: p.name });
+		const empty = lines.rows.filter((r) => !r.source_line_id && !r.price);
+		if (!def.price || !data.access.price || !form.value.doc_date || kind === 'supply_issue' || empty.length === 0) return;
+		const answer = await call<Record<string, string | null>>('prices', { ...form.value, items: empty.map((r) => r.item_id) }, { refresh: false });
+		if (!answer.ok) return;
+		const none = empty.filter((r) => !answer.result[r.item_id as number]);
+		for (const r of empty) if (answer.result[r.item_id as number]) lines.edit(r.key, 'price', answer.result[r.item_id as number]);
+		if (none.length)
+			form.notice = { tone: 'warn', text: `${p.name}의 단가가 없는 품목: ${none.map((r) => r.item_name).join(', ')}. 다른 거래처의 품목이면 행삭제하세요.` };
 	}
 	function addRow() {
 		if (def.partner && !form.value.partner_id) form.notice = { tone: 'warn', text: `${def.partner.label}를 먼저 고르세요.` };
@@ -304,31 +336,34 @@
 		{#if def.print && head}
 			<a class="btn" href="{page.url.pathname}/{head.id}/print" target="_blank" rel="noopener"><Printer size={15} />{def.print}</a>
 		{/if}
-		{#if def.order && status === 'confirmed' && data.access.approve && (head?.is_closed || head?.shown_status !== 'done')}
+		{#if def.order && status === 'confirmed' && data.access.close && (head?.is_closed || head?.shown_status !== 'done')}
 			<button type="button" class="btn" disabled={form.busy} onclick={() => act('close', { closed: !head!.is_closed }, head!.is_closed ? '끝냄을 풀었습니다.' : '끝냈습니다.')}>
 				<CircleStop size={15} />{head?.is_closed ? '끝냄 풀기' : '끝냄'}
 			</button>
 		{/if}
-		{#if def.mode !== 'instant'}
+		{#if def.batch && data.access.scope === 'write'}
+			<a class="btn" href="{page.url.pathname}/batch"><ListChecks size={15} />{def.batch}</a>
+		{/if}
+		{#if def.auto}
 			<button
 				type="button"
 				class="btn btn-primary"
 				disabled={!canConfirm || !head || dirty || form.busy || !['draft', 'waiting'].includes(status)}
 				title={dirty ? '먼저 저장하세요.' : undefined}
-				onclick={() => act('confirm', {}, `${word}했습니다.`)}
+				onclick={() => act('confirm', {}, '확정했습니다.')}
 			>
-				<CheckCheck size={15} />{word}
+				<CheckCheck size={15} />확정
 			</button>
 		{/if}
-		<button type="button" class="btn btn-danger" disabled={!canConfirm || !head || form.busy || !['confirmed', 'waiting'].includes(status)} onclick={cancelDoc}>
-			<Undo2 size={15} />{word} 취소
+		<button type="button" class="btn btn-danger" disabled={!canCancel || !head || form.busy || !['confirmed', 'waiting'].includes(status)} onclick={cancelDoc}>
+			<Undo2 size={15} />확정 취소
 		</button>
 	{/snippet}
 
 	<SearchBar
 		bind:keyword
 		bind:values
-		filters={[{ field: 'status', label: '상태', choices: DOC_STATUS.filter((c) => (def.order || !['done', 'closed'].includes(c.value)) && (kind === 'shipment' || c.value !== 'waiting') && (def.mode !== 'instant' || c.value !== 'draft')) }]}
+		filters={[{ field: 'status', label: '상태', choices: DOC_STATUS.filter((c) => (def.order || !['done', 'closed'].includes(c.value)) && (kind === 'shipment' || c.value !== 'waiting') && (!!def.auto || c.value !== 'draft')) }]}
 		placeholder="전표번호, 거래처, 품목으로 찾기"
 	>
 		<PeriodBar period={data.period} label={def.date} />
@@ -350,7 +385,7 @@
 			{#if head}
 				<Badge label={labelOf(DOC_STATUS, head.shown_status)} tone={DOC_STATUS.find((c) => c.value === head.shown_status)?.tone} />
 				<span class="note">
-					작성 {head.created_name ?? '시스템'}{head.confirmed_name ? `, ${word} ${head.confirmed_name}` : ''}{head.copied_no ? `, ${head.copied_no}에서 복사` : ''}
+					작성 {head.created_name ?? '시스템'}{head.confirmed_name ? `, ${head.auto_confirmed ? '자동확정' : '확정'} ${head.confirmed_name}` : ''}{head.copied_no ? `, ${head.copied_no}에서 복사` : ''}
 				</span>
 			{/if}
 		</div>
@@ -365,7 +400,7 @@
 					disabled={!open || lines.rows.some((r) => r.source_line_id || r.part_id)}
 					text={form.value.partner_id ? `${form.value.partner_code} ${form.value.partner_name}` : ''}
 					error={form.errors.partner_id}
-					onpick={(p) => Object.assign(form.value, { partner_id: p.id, partner_code: p.code, partner_name: p.name })}
+					onpick={pickPartner}
 				/>
 			{/if}
 			{#each PLACES as { label, key } (key)}

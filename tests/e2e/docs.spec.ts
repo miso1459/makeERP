@@ -42,7 +42,7 @@ async function edit(page: Page, grid: string, header: string, value: string) {
 	await page.keyboard.press('Enter');
 }
 
-test('발주를 승인하고 입고해 재고를 늘린다', async ({ page }) => {
+test('발주를 확정하고 입고해 재고를 늘린다', async ({ page }) => {
 	await login(page);
 	page.on('dialog', (d) => d.accept());
 	await page.goto('/purchase/purchase-orders');
@@ -57,8 +57,8 @@ test('발주를 승인하고 입고해 재고를 늘린다', async ({ page }) =>
 	await toolbar(page, '저장').click();
 	await expect(notice(page)).toContainText('저장했습니다.');
 	const no = (await notice(page).innerText()).split(' ')[0];
-	await toolbar(page, '승인').click();
-	await expect(notice(page)).toContainText('승인했습니다.');
+	await toolbar(page, '확정').click();
+	await expect(notice(page)).toContainText('확정했습니다.');
 
 	await page.goto('/purchase/receipts');
 	await page.getByRole('button', { name: '발주 불러오기' }).click();
@@ -99,4 +99,52 @@ test('공정 실적을 넣으면 차감할 자재를 보여 주고 바로 확정
 	await expect(page.getByText('2.02')).toBeVisible();
 	await toolbar(page, '저장').click();
 	await expect(notice(page)).toContainText('확정했습니다.');
+});
+
+test('미입고 발주를 전체선택해 공급처마다 입고한다', async ({ page }) => {
+	await login(page);
+	page.on('dialog', (d) => d.accept());
+	// 홈의 할일에서 처리 화면으로 간다.
+	await page.getByRole('link', { name: /미입고 자재/ }).click();
+	await expect(page).toHaveURL('/purchase/receipts/batch');
+	const grid = page.getByRole('grid');
+	await expect(grid.locator('tbody input[type=checkbox]').first()).toBeVisible();
+	const count = await grid.locator('tbody input[type=checkbox]').count();
+	await page.getByRole('checkbox', { name: /전체선택/ }).click();
+	await expect(grid.locator('tbody input[type=checkbox]:checked')).toHaveCount(count);
+	await page.getByRole('combobox', { name: '입고 창고 *' }).selectOption({ label: '원자재 창고' });
+	await toolbar(page, `${count}줄 일괄 입고`).click();
+	await expect(notice(page)).toContainText('전표를 만들었습니다.');
+	await expect(grid.locator('tbody input[type=checkbox]')).toHaveCount(0);
+});
+
+test('마이너스 재고 할일을 누르면 조정할 품목을 채운다', async ({ page }) => {
+	await login(page);
+	await page.getByRole('link', { name: /마이너스 재고/ }).click();
+	await expect(notice(page)).toContainText('마이너스를 0으로 채웠습니다');
+	await expect(page).toHaveURL('/stock/adjust');
+	await expect(page.getByRole('grid', { name: '재고 조정 품목' }).getByText('SM-308')).toBeVisible();
+});
+
+test('공지사항을 등록하면 홈에 보이고, 전체보기를 해도 할일이 남는다', async ({ page }) => {
+	await login(page);
+	await page.goto('/master/notices');
+	await toolbar(page, '신규').click();
+	await page.getByRole('textbox', { name: '제목' }).fill('시험 공지');
+	await page.getByRole('textbox', { name: '내용' }).fill('첫 줄\n둘째 줄');
+	await toolbar(page, '저장').click();
+	await expect(notice(page)).toContainText('저장했습니다.');
+	// 등록 권한이 없는 사람도 홈에서 본다.
+	await page.context().clearCookies();
+	await page.context().addCookies(limited());
+	await page.goto('/');
+	const box = page.getByRole('region', { name: '공지사항' });
+	await expect(box.getByRole('listitem')).toHaveCount(3);
+	await box.getByRole('button', { name: '전체보기' }).click();
+	await box.getByRole('button', { name: /시험 공지/ }).click();
+	await expect(box.getByText('둘째 줄')).toBeVisible();
+	await expect(page.getByRole('region', { name: '할일' })).toBeVisible();
+	await expect(page.getByRole('link', { name: /품목등록/ })).toHaveCount(1);
+	await box.getByRole('button', { name: '접기' }).click();
+	await expect(page.getByRole('link', { name: /품목등록/ })).toHaveCount(2);
 });

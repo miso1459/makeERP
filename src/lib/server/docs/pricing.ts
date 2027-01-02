@@ -73,7 +73,7 @@ export async function applyPrices(tx: Tx, actor: Actor, doc: Doc, lines: Line[])
 	}
 }
 
-/** 승인을 취소할 때 그 승인으로 만든 이력을 되돌린다. 다른 전표가 쓰고 있으면 두고 알린다. */
+/** 확정을 취소할 때 그 확정으로 만든 이력을 되돌린다. 다른 전표가 쓰고 있으면 두고 알린다. */
 export async function revertPrices(tx: Tx, actor: Actor, doc: Doc, lines: Line[]): Promise<string | void> {
 	const made = await tx
 		.select()
@@ -101,7 +101,7 @@ export async function revertPrices(tx: Tx, actor: Actor, doc: Doc, lines: Line[]
 	if (kept.length) return `${kept.join(', ')}에서 쓰는 단가 이력은 그대로 두었습니다.`;
 }
 
-/** 승인된 발주나 수주의 가단가 줄 */
+/** 확정된 발주나 수주의 가단가 줄 */
 export const listProvisional = (reader: Reader, direction: Direction) =>
 	reader.execute(sql`
 		select l.id::int as id, l.version, d.no, d.doc_date::text as doc_date, p.code as partner_code, p.name as partner_name,
@@ -123,7 +123,7 @@ export async function settleProvisional(actor: Actor, direction: Direction, data
 		const r = {
 			id: input.id('id', '줄'),
 			version: input.int('version', '버전', { max: 2 ** 31 }),
-			price: input.decimal('new_price', '확정 단가', { scale: 4 })
+			price: input.decimal('new_price', '진단가', { scale: 4 })
 		};
 		input.done();
 		return r;

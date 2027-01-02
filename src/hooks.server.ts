@@ -40,8 +40,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		locals.user = session.user;
 		locals.sessionHash = session.token_hash;
 		const mfaNeeded =
-			!session.user.is_test &&
-			(rule.mfa_target === 'all' || (rule.mfa_target === 'admin' && isAnyAdmin(grants)));
+			rule.mfa_target === 'all' || (rule.mfa_target === 'admin' && isAnyAdmin(grants));
 		if (session.user.status === 'pending') locals.waiting = 'pending';
 		else if (mfaNeeded && !session.mfa_passed) locals.waiting = 'mfa';
 		else {

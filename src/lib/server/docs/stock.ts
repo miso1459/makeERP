@@ -3,7 +3,7 @@ import { fromQty, toQty } from '../../qty.ts';
 import type { Tx } from '../db/index.ts';
 import { doc_lines } from '../db/schema.ts';
 import { AppError } from '../errors.ts';
-import type { State } from '../stock/post.ts';
+import type { Item, State } from '../stock/post.ts';
 import { findLot, type Context, type Handler, type Prepare } from './core.ts';
 
 /** 로트를 쓰는 품목의 로트 미지정 수량을 고칠 때 로트번호 자리에 쓴다. */
@@ -30,7 +30,7 @@ async function lotKey(tx: Tx, item: Parameters<typeof findLot>[1], lot_no: strin
 	try {
 		return await findLot(tx, item, lot_no);
 	} catch {
-		return undefined; // 아직 없는 번호는 승인할 때 만든다.
+		return undefined; // 아직 없는 번호는 확정할 때 만든다.
 	}
 }
 
@@ -57,16 +57,30 @@ async function prepareCount({ tx, doc, lines, items }: Prepare) {
 /** 조정 후 수량과 그날의 전산 수량의 차이를 쌓는다. */
 async function confirmCount({ tx, doc, lines, items, post }: Context): Promise<string | void> {
 	const changed: string[] = [];
+	const filled: string[] = [];
 	const warehouse_id = doc.warehouse_id!;
+	/** 로트 없이 차감한 수량을 0으로 만든다. 남겨 두면 새로 맞춘 로트에서 다시 차감된다. */
+	const fill = async (item: Item, line: number) => {
+		await post.undoOffsets(item.id, warehouse_id, doc.doc_date);
+		const open = await post.openShortages(item.id, warehouse_id, doc.doc_date);
+		const total = open.reduce((sum, o) => sum + o.qty, 0n);
+		if (total > 0n) await post.fillShortages(item.id, warehouse_id, total, line);
+		return total;
+	};
+	const given = new Set(lines.filter((l) => l.lot_no === UNASSIGNED).map((l) => l.item_id));
+	for (const line of lines) {
+		const item = items.get(line.item_id)!;
+		if (item.lot_mode === 'none' || line.stock_state !== 'ok' || given.has(item.id)) continue;
+		given.add(item.id);
+		const total = await fill(item, line.id);
+		if (total > 0n) filled.push(`${item.code} ${fromQty(total)} ${item.unit}`);
+	}
 	for (const line of lines) {
 		const item = items.get(line.item_id)!;
 		const state = line.stock_state as State;
 		let lot_id = await lotKey(tx, item, line.lot_no);
 		if (lot_id === null && item.lot_mode !== 'none') {
-			await post.undoOffsets(item.id, warehouse_id, doc.doc_date);
-			const open = await post.openShortages(item.id, warehouse_id, doc.doc_date);
-			const total = open.reduce((sum, o) => sum + o.qty, 0n);
-			if (total > 0n) await post.fillShortages(item.id, warehouse_id, total, line.id);
+			await fill(item, line.id);
 			continue;
 		}
 		if (lot_id === undefined) {
@@ -80,8 +94,12 @@ async function confirmCount({ tx, doc, lines, items, post }: Context): Promise<s
 		await tx.update(doc_lines).set({ system_qty: fromQty(now), lot_id }).where(eq(doc_lines.id, line.id));
 		await post.add([{ line_id: line.id, item_id: item.id, warehouse_id, state, lot_id, qty: toQty(line.base_qty) - now }]);
 	}
-	if (changed.length)
-		return `작성한 뒤 전산 수량이 바뀌어 지금 수량과 비교했습니다: ${changed.slice(0, 5).join(', ')}`;
+	return [
+		filled.length && `로트 없이 차감한 마이너스 수량도 0으로 맞췄습니다: ${filled.slice(0, 5).join(', ')}.`,
+		changed.length && `작성한 뒤 전산 수량이 바뀌어 지금 수량과 비교했습니다: ${changed.slice(0, 5).join(', ')}.`
+	]
+		.filter(Boolean)
+		.join(' ');
 }
 
 export const stock_adjust: Handler = { prepare: prepareCount, confirm: confirmCount };

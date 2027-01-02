@@ -22,6 +22,14 @@ export const listStockClosings = (reader: Reader) =>
 		.leftJoin(users, eq(users.id, stock_closings.created_by))
 		.orderBy(desc(stock_closings.month));
 
+/** 마감할 때 저장한 월말 수량 */
+export const listMonthEnd = (reader: Reader, closing: number) =>
+	reader.execute(sql`
+		select l.id::int as id, i.code as item_code, i.name as item_name, i.spec, w.name as warehouse_name, l.state, t.lot_no, i.unit, trim_scale(l.qty)::text as qty
+		from stock_closing_lines l join items i on i.id = l.item_id join warehouses w on w.id = l.warehouse_id left join lots t on t.id = l.lot_id
+		where l.closing_id = ${closing} order by i.code, w.code, l.state, t.made_date, t.lot_no
+	`) as unknown as Promise<Record<string, unknown>[]>;
+
 export type Problem = {
 	kind: 'negative' | 'unassigned' | 'waiting' | 'inspect';
 	code: string;
@@ -30,7 +38,8 @@ export type Problem = {
 	qty: string | null;
 	no: string;
 };
-/** 마감을 막는 것과, 막지는 않지만 알려 줄 것(inspect) */
+/** 마감을 막는 것. 검사대기(inspect)와 검사중인 출고(waiting)는 알리기만 한다. */
+export const blocks = (p: Problem) => p.kind === 'negative' || p.kind === 'unassigned';
 export const listProblems = (reader: Reader, month: string) =>
 	reader.execute(sql`
 		with ending as (
@@ -69,9 +78,15 @@ export async function closeStock(actor: Actor, data: Record<string, unknown>) {
 		await lockPosting(tx);
 		const next = await nextMonth(tx);
 		if (next && next !== month.slice(0, 7)) throw new AppError(`${next}을 먼저 마감하세요. 달 차례로 마감합니다.`, { month: '다음에 마감할 달이 아닙니다.' });
-		const problems = (await listProblems(tx, month)).filter((p) => p.kind !== 'inspect');
-		if (problems.length) throw new AppError(`마감을 막는 재고나 전표가 ${problems.length}건 있습니다. 아래 목록을 확인하세요.`);
-		return (await insertRow(tx, actor, stock_closings, { month, remark })).id;
+		const problems = (await listProblems(tx, month)).filter(blocks);
+		if (problems.length) throw new AppError(`마감을 막는 재고가 ${problems.length}건 있습니다. 아래 목록을 확인하세요.`);
+		const { id } = await insertRow(tx, actor, stock_closings, { month, remark });
+		await tx.execute(sql`
+			insert into stock_closing_lines (closing_id, item_id, warehouse_id, state, lot_id, qty)
+			select ${id}, item_id, warehouse_id, state, lot_id, sum(qty) from stock_ledger
+			where date < (${month}::date + interval '1 month') group by item_id, warehouse_id, state, lot_id having sum(qty) <> 0
+		`);
+		return id;
 	});
 }
 

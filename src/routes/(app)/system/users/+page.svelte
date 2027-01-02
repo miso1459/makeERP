@@ -133,7 +133,7 @@
 				<section class="card flex items-center gap-3">
 					<h2 class="text-base font-semibold">2단계 인증</h2>
 					<span class="badge {form.value.mfa ? 'badge-ok' : ''}">{form.value.mfa ? '등록함' : '등록 안 함'}</span>
-					<button type="button" class="btn ml-auto" disabled={locked || !form.value.mfa || form.busy} onclick={resetMfa}>등록 초기화</button>
+					<button type="button" class="btn ml-auto" disabled={!data.writable || !form.value.mfa || form.busy} onclick={resetMfa}>등록 초기화</button>
 				</section>
 			</div>
 			<div class="flex flex-col gap-4">
@@ -147,6 +147,22 @@
 							</tr>
 						</thead>
 						<tbody>
+							<tr class="h-8 bg-panel *:border-t *:border-line">
+								<th class="px-3 text-left">전체 선택</th>
+								{#each ['', ...GRADES.map((g) => g.id)] as grade (grade)}
+									<td>
+										<input
+											type="radio"
+											class="size-4 accent-primary"
+											name="grade-all"
+											aria-label="모든 모듈 {GRADES.find((g) => g.id === grade)?.name ?? '없음'}"
+											disabled={locked}
+											checked={MODULES.every((m) => gradeOf(m.id) === grade)}
+											onchange={() => MODULES.forEach((m) => setGrade(m.id, grade))}
+										/>
+									</td>
+								{/each}
+							</tr>
 							{#each MODULES as module (module.id)}
 								<tr class="h-8 *:border-t *:border-line">
 									<th class="px-3 text-left font-normal">{module.name}</th>

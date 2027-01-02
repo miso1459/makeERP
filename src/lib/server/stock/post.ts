@@ -1,7 +1,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { fromQty, min, toQty } from '../../qty.ts';
 import { labelOf, STOCK_STATE } from '../../columns.ts';
-import type { Tx } from '../db/index.ts';
+import type { Reader, Tx } from '../db/index.ts';
 import { docs, items, lots, stock_ledger, warehouses } from '../db/schema.ts';
 import { AppError, fieldError } from '../errors.ts';
 
@@ -22,6 +22,14 @@ type Ledger = typeof stock_ledger.$inferSelect;
 /** 확정, 취소, 마감처럼 재고나 잔량을 읽고 바꾸는 일은 모두 이 잠금으로 차례를 지킨다. */
 export const lockPosting = (tx: Tx) =>
 	tx.execute(sql`select pg_advisory_xact_lock(hashtext('makeerp.posting'))`);
+
+/** 마지막으로 마감한 달의 다음 날. 마감한 달이 없으면 null */
+export async function openDay(reader: Reader): Promise<string | null> {
+	const [row] = (await reader.execute(
+		sql`select (max(month) + interval '1 month')::date::text as day from stock_closings`
+	)) as unknown as { day: string | null }[];
+	return row.day;
+}
 
 const active = sql`${stock_ledger.reverses} is null and not exists (
 	select 1 from stock_ledger r where r.reverses = ${stock_ledger.id})`;
@@ -71,6 +79,8 @@ export class Posting {
 	/** 바뀐 품목과 창고, 그중 가장 이른 날짜 */
 	#touched = new Map<string, { item: number; warehouse: number; date: string }>();
 	#items = new Map<number, Item>();
+	/** reverse()가 되돌린 수불 가운데 가장 이른 날짜 */
+	reversedOn: string | null = null;
 
 	constructor(tx: Tx, doc: Doc, userId: number | null) {
 		this.tx = tx;
@@ -231,7 +241,8 @@ export class Posting {
 		return left;
 	}
 
-	async #reverseRows(rows: Ledger[]) {
+	async #reverseRows(given: Ledger[], late: string | null = null) {
+		const rows = given.map((r) => (late && r.date < late ? { ...r, date: late } : r));
 		if (rows.length === 0) return;
 		for (let i = 0; i < rows.length; i += 1000)
 			await this.tx.insert(stock_ledger).values(
@@ -263,14 +274,18 @@ export class Posting {
 		);
 	}
 
-	/** 전표의 수불을 되돌린다. 모자라게 된 로트는 최근 상계부터 필요한 만큼 되돌린다. */
-	async reverse() {
+	/** 전표의 수불을 되돌린다. 모자라게 된 로트는 최근 상계부터 필요한 만큼 되돌린다. late보다 앞선 수불은 그날 되돌린다. */
+	async reverse(late: string | null = null) {
 		const mine = await this.tx
 			.select()
 			.from(stock_ledger)
 			.where(and(eq(stock_ledger.doc_id, this.doc.id), active))
 			.orderBy(stock_ledger.id);
-		await this.#reverseRows(mine);
+		await this.#reverseRows(mine, late);
+		for (const { date } of mine) {
+			const day = late && date < late ? late : date;
+			if (!this.reversedOn || day < this.reversedOn) this.reversedOn = day;
+		}
 		const grown = new Map(
 			mine
 				.filter((r) => r.state === 'ok' && r.lot_id !== null && Number(r.qty) > 0)
