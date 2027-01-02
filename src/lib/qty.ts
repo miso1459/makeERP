@@ -24,16 +24,46 @@ export function fromQty(value: bigint, scale = SCALE): string {
 	return `${value < 0n ? '-' : ''}${digits.slice(0, -scale)}${fraction ? `.${fraction}` : ''}`;
 }
 
-/** 전표 수량 × 환산값 */
-export const timesFactor = (qty: unknown, factor: unknown): bigint =>
-	divide(toQty(qty) * toQty(factor), 10n ** 6n);
+/** 소수 scale자리로 반올림한다. */
+export function roundTo(value: bigint, scale: number): bigint {
+	const step = 10n ** BigInt(SCALE - scale);
+	return divide(value, step) * step;
+}
 
-/** 단위당 실소요량(소수 10자리) × 생산 수량 */
-export const timesUnit = (qty: bigint, unitQty: unknown): bigint =>
-	divide(qty * scaled(unitQty, 10), 10n ** 10n);
+/** 화면에서 같은 값으로 보이는 차이: 마지막 자리의 절반. 자릿수를 2보다 적게 정해도 0.005까지만 본다. */
+export const halfStep = (scale: number): bigint => 10n ** BigInt(SCALE - Math.max(scale, 2)) / 2n;
 
-/** 수량 × 단가를 원 미만에서 반올림한다. */
-export const amountOf = (qty: unknown, price: unknown): string =>
-	divide(toQty(qty) * scaled(price, 4), 10n ** 10n).toString();
+/** 전표 수량과 환산값. 재고 단위 수량은 qty × factor ÷ divisor다. */
+export type Ratio = { factor?: unknown; divisor?: unknown };
+const parts = ({ factor, divisor }: Ratio) => [toQty(factor ?? '1'), toQty(divisor ?? '1')] as const;
 
+/** 전표 수량을 재고 단위로 바꾼다. 나눗셈은 마지막에 한 번만 한다. */
+export function toBase(qty: bigint, ratio: Ratio): bigint {
+	const [factor, divisor] = parts(ratio);
+	return divide(qty * factor, divisor);
+}
+
+/** 재고 단위 수량을 전표 단위로 되돌린다. slack 안에서 맞는 수 가운데 소수 자리가 가장 적은 것을 고른다. */
+export function fromBase(base: bigint, ratio: Ratio, slack = 0n): bigint {
+	const [factor, divisor] = parts(ratio);
+	const exact = divide(base * divisor, factor);
+	for (let scale = 0; scale < SCALE; scale++) {
+		const near = roundTo(exact, scale);
+		if (abs(toBase(near, ratio) - base) <= slack) return near;
+	}
+	return exact;
+}
+
+/** 전표 수량에 드는 자재: 단위당 실소요량(소수 10자리)을 곱하고 scale자리로 반올림한다. */
+export function timesUnit(qty: bigint, unitQty: unknown, scale: number, ratio: Ratio = {}): bigint {
+	const [factor, divisor] = parts(ratio);
+	const step = 10n ** BigInt(SCALE - scale);
+	return divide(qty * factor * scaled(unitQty, 10), divisor * 10n ** 10n * step) * step;
+}
+
+/** 수량 × 단가를 scale자리로 반올림한다. */
+export const amountOf = (qty: unknown, price: unknown, scale: number): string =>
+	fromQty(divide(toQty(qty) * toQty(price), 10n ** BigInt(2 * SCALE - scale)) * 10n ** BigInt(SCALE - scale));
+
+export const abs = (a: bigint) => (a < 0n ? -a : a);
 export const min = (a: bigint, b: bigint) => (a < b ? a : b);

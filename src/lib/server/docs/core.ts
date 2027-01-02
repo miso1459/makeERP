@@ -1,6 +1,7 @@
 import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { docKind, isAuto, type DocKindId } from '../../doc-kinds.ts';
-import { fromQty, timesFactor, amountOf, toQty } from '../../qty.ts';
+import { fit } from '../../formats.ts';
+import { amountOf, fromQty, halfStep, toBase, toQty } from '../../qty.ts';
 import { DISPOSAL, PRICE_KIND, SUPPLY, values } from '../../columns.ts';
 import { audit, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save, updateRow } from '../crud.ts';
@@ -12,7 +13,7 @@ import { loadRefs } from '../master/refs.ts';
 import { factorsOf } from '../master/units.ts';
 import { readLines } from '../master/lines.ts';
 import type { ScreenAccess } from '../permissions.ts';
-import { loadSettings } from '../settings.ts';
+import { loadFormats, loadSettings } from '../settings.ts';
 import { lockPosting, openDay, Posting, type Doc, type Item } from '../stock/post.ts';
 import { priceOn } from './pricing.ts';
 import { handlerOf } from './handlers.ts';
@@ -31,6 +32,8 @@ export type Prepare = {
 };
 export type Context = { tx: Tx; actor: Actor; doc: Doc; lines: Line[]; post: Posting; items: Map<number, Item> };
 export type Handler = {
+	/** 불러온 재고나 대기 수량을 고치지 않은 줄인지. 그런 줄은 반올림하지 않고 모두 처리한다. */
+	untouched?(p: Pick<Prepare, 'tx' | 'doc'> & { line: Pick<LineInput, 'item_id' | 'source_line_id' | 'lot_no' | 'stock_state' | 'qty' | 'bad_qty'>; item: Item }): Promise<boolean>;
 	prepare?(p: Prepare): Promise<void> | void;
 	confirm(c: Context): Promise<string | void>;
 	/** 수불을 되돌리기 전 */
@@ -50,7 +53,7 @@ function readLine(row: Record<string, unknown>) {
 		qty: input.decimal('qty', '수량'),
 		bad_qty: input.optionalDecimal('bad_qty', '불량'),
 		unit: input.text('unit', '단위', { max: 20 }),
-		price: input.optionalDecimal('price', '단가', { scale: 4 }),
+		price: input.optionalDecimal('price', '단가'),
 		price_kind: input.optionalChoice('price_kind', '단가구분', values(PRICE_KIND)),
 		due_date: input.optionalDate('due_date', '납기'),
 		source_line_id: input.optionalId('source_line_id', '원전표'),
@@ -184,25 +187,34 @@ export async function storeDoc(tx: Tx, who: Who, kind: DocKindId, data: Record<s
 				copied_from: input.optionalId('copied_from', '복사한 전표')
 			});
 
+	// 입력한 수량과 단가는 시스템설정의 자릿수로 저장한다.
+	const formats = await loadFormats(tx);
+	for (const line of given) {
+		const [qty, bad_qty] = [fit(line.qty, formats.qty), line.bad_qty && fit(line.bad_qty, formats.qty)];
+		if (line.price) line.price = fit(line.price, formats.price);
+		if (toQty(qty) === toQty(line.qty) && toQty(bad_qty) === toQty(line.bad_qty)) continue;
+		if (await handlerOf(kind).untouched?.({ tx, doc, line, item: itemMap.get(line.item_id)! })) continue;
+		Object.assign(line, { qty, bad_qty });
+	}
 	const units = def.price ? await factorsOf(tx, [...itemMap.values()]) : null;
 	const lines: LineInput[] = [];
 	for (const [i, { id: _, ...line }] of given.entries()) {
 		const item = itemMap.get(line.item_id)!;
 		const source = line.source_line_id ? sources.get(line.source_line_id) : undefined;
 		const unit = def.price && line.unit ? line.unit : item.unit;
-		const factor =
+		const ratio =
 			source && !line.part_id && def.price
-				? source.line.factor
+				? { factor: source.line.factor, divisor: source.line.divisor }
 				: unit === item.unit
-					? '1'
+					? { factor: '1', divisor: '1' }
 					: units?.get(item.id)!.get(unit);
-		if (!factor)
+		if (!ratio)
 			throw new AppError(`${i + 1}번 줄: ${item.code}에 등록하지 않은 단위입니다. 단위환산이나 품목별 단위환산에 먼저 등록하세요.`, { unit: '단위환산을 먼저 등록하세요.' });
 		lines.push({
 			...line,
 			seq: i + 1,
 			unit: source && !line.part_id && def.price ? source.line.unit : unit,
-			factor,
+			...ratio,
 			base_qty: '0',
 			lot_id: null
 		});
@@ -214,10 +226,10 @@ export async function storeDoc(tx: Tx, who: Who, kind: DocKindId, data: Record<s
 	for (const [i, line] of lines.entries()) {
 		const item = itemMap.get(line.item_id)!;
 		const at = `${i + 1}번 줄 ${item.code}: `;
-		line.base_qty = fromQty(timesFactor(line.qty, line.factor));
+		line.base_qty = fromQty(toBase(toQty(line.qty), line));
 		const zeroOk = kind === 'stock_adjust' || kind === 'stock_count' || toQty(line.bad_qty) > 0n;
 		if (!zeroOk && toQty(line.base_qty) === 0n) throw new AppError(`${at}수량은 0보다 커야 합니다.`, { qty: '0보다 커야 합니다.' });
-		line.amount = line.price != null ? amountOf(line.qty, line.price) : null;
+		line.amount = line.price != null ? amountOf(line.qty, line.price, formats.amount) : null;
 		if (line.lot_no && item.lot_mode === 'none') line.lot_no = '';
 	}
 	await tx.delete(doc_lines).where(eq(doc_lines.doc_id, doc.id));
@@ -449,11 +461,12 @@ export async function checkRemaining(c: Context, { sameKindOnly = true } = {}) {
 	const sources = await loadSources(c.tx, c.lines.map((l) => l.source_line_id));
 	if (sources.size === 0) return sources;
 	const sums = (await c.tx.execute(sql`
-		select l.source_line_id::int as id, sum(l.base_qty)::text as done from doc_lines l join docs d on d.id = l.doc_id
+		select l.source_line_id::int as id, sum(l.qty)::text as done from doc_lines l join docs d on d.id = l.doc_id
 		where l.source_line_id in ${[...sources.keys()]} and d.status in ('waiting', 'confirmed')
 			${sameKindOnly ? sql`and d.kind = ${c.doc.kind}` : sql``}
 		group by l.source_line_id
 	`)) as unknown as { id: number; done: string }[];
+	const half = halfStep((await loadFormats(c.tx)).qty);
 	for (const { line, doc } of sources.values()) {
 		const item = c.items.get(line.item_id) ?? (await c.post.item(line.item_id));
 		if (doc.status !== 'confirmed') throw new AppError(`${doc.no}은 확정된 전표가 아닙니다.`);
@@ -462,9 +475,10 @@ export async function checkRemaining(c: Context, { sameKindOnly = true } = {}) {
 			throw new AppError(`${doc.no}은 다른 거래처의 전표입니다.`);
 		if (doc.doc_date > c.doc.doc_date)
 			throw new AppError(`${doc.no}의 날짜(${doc.doc_date})보다 빠른 날짜로는 처리할 수 없습니다.`);
-		const over = toQty(sums.find((s) => s.id === line.id)?.done) - toQty(line.base_qty);
-		if (over > 0n)
-			throw new AppError(`${doc.no} ${item.code}: 남은 수량보다 ${fromQty(over)} ${item.unit} 많습니다.`, { qty: '잔량을 넘었습니다.' });
+		// 불러온 줄은 원전표와 단위가 같으므로 전표 수량으로 비교한다.
+		const over = toQty(sums.find((s) => s.id === line.id)?.done) - toQty(line.qty);
+		if (over > half)
+			throw new AppError(`${doc.no} ${item.code}: 남은 수량보다 ${fromQty(over)} ${line.unit} 많습니다.`, { qty: '잔량을 넘었습니다.' });
 	}
 	return sources;
 }

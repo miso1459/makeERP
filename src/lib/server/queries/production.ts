@@ -1,11 +1,12 @@
 import { sql } from 'drizzle-orm';
-import { fromQty, toQty, divide, scaled } from '../../qty.ts';
+import { divide, fromQty, halfStep, roundTo, timesUnit, toQty } from '../../qty.ts';
 import { confirmedOf } from '../audit.ts';
 import type { Reader } from '../db/index.ts';
 import { orderLeft, stepStates } from '../docs/production.ts';
 import { LEFT_SQL } from '../docs/queries.ts';
 import { AppError } from '../errors.ts';
 import { Input, today } from '../input.ts';
+import { loadFormats } from '../settings.ts';
 
 /** 오더와 공정별 진행률 */
 export async function listProgress(reader: Reader) {
@@ -16,10 +17,11 @@ export async function listProgress(reader: Reader) {
 	`)) as unknown as { line_id: number; is_closed: boolean; order_qty: string; due_date: string | null; [key: string]: unknown }[];
 	const states = await stepStates(reader, orders.map((o) => o.line_id));
 	const now = today();
+	const half = halfStep((await loadFormats(reader)).qty);
 	return orders.flatMap(({ line_id, is_closed, ...order }) => {
 		const steps = states.get(line_id) ?? [];
 		const left = orderLeft(order.order_qty, steps);
-		const status = is_closed ? 'closed' : left <= 0n ? 'done' : order.due_date && order.due_date < now ? 'late' : 'open';
+		const status = is_closed ? 'closed' : left < half ? 'done' : order.due_date && order.due_date < now ? 'late' : 'open';
 		return steps.map((s) => ({
 			...order,
 			id: s.id,
@@ -69,24 +71,27 @@ export async function listRequirements(reader: Reader, data: Record<string, unkn
 		level.set(id, depth);
 		for (const e of children.get(id) ?? []) visit(e.child_id, depth + 1);
 	};
+	const { qty: scale } = await loadFormats(reader);
 	const gross = new Map<number, bigint>();
 	const make = new Map<number, bigint>();
 	for (const w of wanted) {
 		if (!items.has(w.item_id)) throw new AppError('없는 품목입니다.');
 		visit(w.item_id, 0);
-		make.set(w.item_id, (make.get(w.item_id) ?? 0n) + toQty(w.qty));
+		make.set(w.item_id, (make.get(w.item_id) ?? 0n) + roundTo(toQty(w.qty), scale));
 	}
 	const rows = [];
 	for (const [id, depth] of [...level].sort((a, b) => a[1] - b[1])) {
 		const item = items.get(id)!;
-		const need = gross.get(id) ?? 0n;
+		// 생산품마다 반올림하면 작은 소요량이 합계에서 사라지므로 모두 더한 뒤 한 번만 반올림한다.
+		const total = gross.get(id) ?? 0n;
+		const need = roundTo(total, scale);
 		const ok = toQty(item.ok);
 		const lack = need > ok ? need - (ok > 0n ? ok : 0n) : 0n;
 		const build = (make.get(id) ?? 0n) + lack;
 		if (item.procurement !== 'buy')
 			for (const e of children.get(id) ?? [])
-				gross.set(e.child_id, (gross.get(e.child_id) ?? 0n) + divide(build * scaled(e.unit_qty, 10), 10n ** 10n));
-		if (need === 0n) continue;
+				gross.set(e.child_id, (gross.get(e.child_id) ?? 0n) + timesUnit(build, e.unit_qty, 6));
+		if (total === 0n) continue;
 		const short = need - ok - toQty(item.incoming);
 		rows.push({
 			id, level: depth, item_code: item.code, item_name: item.name, unit: item.unit, procurement: item.procurement,

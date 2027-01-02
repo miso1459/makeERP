@@ -138,9 +138,14 @@ export const settings = pgTable(
 		mfa_target: text().notNull().default('none'),
 		system_external: boolean().notNull().default(false),
 		allow_server_subnet: boolean().notNull().default(true),
-		auto_confirm: jsonb().$type<Record<string, boolean>>().notNull()
+		auto_confirm: jsonb().$type<Record<string, boolean>>().notNull(),
+		/** 숫자 포맷: 소수 자릿수 */
+		qty_scale: integer().notNull().default(2),
+		price_scale: integer().notNull().default(2),
+		amount_scale: integer().notNull().default(0)
 	},
 	(t) => [
+		check('settings_scale_check', sql`${t.qty_scale} between 0 and 6 and ${t.price_scale} between 0 and 4 and ${t.amount_scale} between 0 and 2`),
 		oneOf('settings_mfa_target_check', t.mfa_target, ['none', 'admin', 'all']),
 		check('settings_only_one_check', sql`${t.only_one}`)
 	]
@@ -221,7 +226,9 @@ export const item_units = pgTable(
 			.notNull()
 			.references(() => items.id, { onDelete: 'cascade' }),
 		unit: text().notNull(),
-		factor: numeric({ precision: 18, scale: 6 }).notNull()
+		factor: numeric({ precision: 18, scale: 6 }).notNull(),
+		/** 켜면 1 재고 단위 = factor unit, 끄면 1 unit = factor 재고 단위 */
+		per_base: boolean().notNull().default(false)
 	},
 	(t) => [
 		unique('item_units_item_unit_unique').on(t.item_id, t.unit),
@@ -229,7 +236,7 @@ export const item_units = pgTable(
 	]
 );
 
-/** 재고 단위가 base_unit인 모든 품목에 적용한다: 1 unit = factor base_unit */
+/** 1 unit = factor base_unit. 재고 단위가 둘 중 하나인 모든 품목에 적용한다. */
 export const unit_conversions = pgTable(
 	'unit_conversions',
 	{
@@ -448,7 +455,7 @@ export const prices = pgTable(
 // ── 전표 ─────────────────────────────────────────────
 
 const qty = () => numeric({ precision: 18, scale: 6 });
-const money = () => numeric({ precision: 18, scale: 0 });
+const money = () => numeric({ precision: 18, scale: 2 });
 const day = () => date({ mode: 'string' });
 
 /** 홈 화면에 보이는 공지사항 */
@@ -507,7 +514,9 @@ export const doc_lines = pgTable(
 		/** 출하검사를 요청할 때의 수량 */
 		request_qty: qty(),
 		unit: text().notNull(),
+		/** 재고 단위 수량 = qty × factor ÷ divisor */
 		factor: qty().notNull().default('1'),
+		divisor: qty().notNull().default('1'),
 		/** 재고 단위 수량 */
 		base_qty: qty().notNull(),
 		price: numeric({ precision: 18, scale: 4 }),
@@ -545,6 +554,7 @@ export const doc_lines = pgTable(
 		oneOf('doc_lines_supply_check', t.supply, ['free', 'paid']),
 		oneOf('doc_lines_disposal_check', t.disposal, ['scrap', 'pass']),
 		check('doc_lines_qty_check', sql`${t.qty} >= 0 and ${t.base_qty} >= 0 and ${t.bad_qty} >= 0`),
+		check('doc_lines_divisor_check', sql`${t.divisor} > 0`),
 		check('doc_lines_price_check', sql`${t.price} >= 0`)
 	]
 );

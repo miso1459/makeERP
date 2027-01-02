@@ -1,11 +1,13 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { labelOf, CLOSING_KIND } from '../../columns.ts';
+import { fromQty, toQty } from '../../qty.ts';
 import { audit, auditOf, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save } from '../crud.ts';
 import type { Reader } from '../db/index.ts';
 import { closings, doc_lines, partners } from '../db/schema.ts';
 import { AppError } from '../errors.ts';
 import { Input } from '../input.ts';
+import { plain } from '../master/items.ts';
 import { loadRefs } from '../master/refs.ts';
 import { lockPosting } from '../stock/post.ts';
 
@@ -51,7 +53,7 @@ export type ClosingLine = {
 const selectLines = (where: ReturnType<typeof sql>) => sql`
 	select l.id::int as id, d.id::int as doc_id, d.kind, d.no, d.doc_date::text as doc_date, d.partner_id::int as partner_id,
 		i.code as item_code, i.name as item_name, l.unit, trim_scale(l.qty)::text as qty, trim_scale(l.price)::text as price, l.price_kind,
-		(l.amount * case when d.kind in ('purchase_return', 'supply_issue', 'sales_return') then -1 else 1 end)::text as amount, ${auditOf('l')} as audit
+		trim_scale(l.amount * case when d.kind in ('purchase_return', 'supply_issue', 'sales_return') then -1 else 1 end)::text as amount, ${auditOf('l')} as audit
 	from doc_lines l join docs d on d.id = l.doc_id join items i on i.id = l.item_id
 	where ${where} order by d.doc_date, d.no, l.seq`;
 
@@ -74,12 +76,12 @@ export const listClosings = (reader: Reader, kind: ClosingKind) =>
 			partner_code: partners.code,
 			partner_name: partners.name,
 			month: sql<string>`to_char(${closings.month}, 'YYYY-MM')`,
-			in_amount: closings.in_amount,
-			return_amount: closings.return_amount,
-			paid_amount: closings.paid_amount,
-			carry_in: closings.carry_in,
-			amount: closings.amount,
-			carry_out: closings.carry_out,
+			in_amount: plain(closings.in_amount),
+			return_amount: plain(closings.return_amount),
+			paid_amount: plain(closings.paid_amount),
+			carry_in: plain(closings.carry_in),
+			amount: plain(closings.amount),
+			carry_out: plain(closings.carry_out),
 			audit: auditOf('closings'),
 			remark: closings.remark
 		})
@@ -92,7 +94,7 @@ export const listClosings = (reader: Reader, kind: ClosingKind) =>
 export const listOpenPartners = (reader: Reader, kind: ClosingKind, month: string) =>
 	reader.execute(sql`
 		select p.id::int as id, p.code, p.name, count(*)::int as line_count,
-			sum(l.amount * case when d.kind in ('purchase_return', 'supply_issue', 'sales_return') then -1 else 1 end)::text as amount
+			trim_scale(sum(l.amount * case when d.kind in ('purchase_return', 'supply_issue', 'sales_return') then -1 else 1 end))::text as amount
 		from doc_lines l join docs d on d.id = l.doc_id join items i on i.id = l.item_id join partners p on p.id = d.partner_id
 		where d.status = 'confirmed' and ${KIND_SQL[kind]} and l.closing_id is null and l.qty > 0
 			and d.doc_date < (${month}::date + interval '1 month')
@@ -112,19 +114,19 @@ export async function lastClosing(reader: Reader, kind: ClosingKind, partner: nu
 
 export function totals(kind: ClosingKind, lines: ClosingLine[], carryIn: string) {
 	const sum = (kinds: string[]) =>
-		lines.filter((l) => kinds.includes(l.kind)).reduce((total, l) => total + BigInt(l.amount), 0n);
+		lines.filter((l) => kinds.includes(l.kind)).reduce((total, l) => total + toQty(l.amount), 0n);
 	const plus = sum(['receipt', 'subcontract_receipt', 'shipment']);
 	const back = -sum(['purchase_return', 'sales_return']);
 	const paid = -sum(['supply_issue']);
-	const net = plus - back - paid - BigInt(carryIn);
+	const net = plus - back - paid - toQty(carryIn);
 	const carry = kind === 'subcontract' && net < 0n;
 	return {
-		in_amount: String(plus),
-		return_amount: String(back),
-		paid_amount: String(paid),
+		in_amount: fromQty(plus),
+		return_amount: fromQty(back),
+		paid_amount: fromQty(paid),
 		carry_in: carryIn,
-		amount: String(carry ? 0n : net),
-		carry_out: String(carry ? -net : 0n)
+		amount: fromQty(carry ? 0n : net),
+		carry_out: fromQty(carry ? -net : 0n)
 	};
 }
 
@@ -187,12 +189,12 @@ export const listAmounts = (reader: Reader, kinds: ClosingKind[], from: string, 
 		select l.id::int as id, c.kind, to_char(c.month, 'YYYY-MM') as month, p.code as partner_code, p.name as partner_name, p.biz_no,
 			d.kind as doc_kind, d.id::int as doc_id, d.no, d.doc_date::text as doc_date, i.code as item_code, i.name as item_name, i.spec,
 			l.unit, trim_scale(l.qty)::text as qty, trim_scale(l.price)::text as price,
-			(l.amount * case when d.kind in ('purchase_return', 'supply_issue', 'sales_return') then -1 else 1 end)::text as amount, ${auditOf('l')} as audit
+			trim_scale(l.amount * case when d.kind in ('purchase_return', 'supply_issue', 'sales_return') then -1 else 1 end)::text as amount, ${auditOf('l')} as audit
 		from doc_lines l join closings c on c.id = l.closing_id join docs d on d.id = l.doc_id
 		join partners p on p.id = c.partner_id join items i on i.id = l.item_id
 		where c.kind in ${kinds} and c.month between ${from}::date and ${to}::date
 		union all
-		select -c.id::int, c.kind, to_char(c.month, 'YYYY-MM'), p.code, p.name, p.biz_no, v.kind, null, '', null, '', v.name, '', '', null, null, v.amount::text, ${auditOf('c')}
+		select -c.id::int, c.kind, to_char(c.month, 'YYYY-MM'), p.code, p.name, p.biz_no, v.kind, null, '', null, '', v.name, '', '', null, null, trim_scale(v.amount)::text, ${auditOf('c')}
 		from closings c join partners p on p.id = c.partner_id
 		cross join lateral (values ('carry_in', '전월 이월', -c.carry_in), ('carry_out', '차월 이월', c.carry_out)) v (kind, name, amount)
 		where c.kind in ${kinds} and c.month between ${from}::date and ${to}::date and v.amount <> 0

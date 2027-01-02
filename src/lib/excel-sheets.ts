@@ -62,7 +62,8 @@ export const SHEETS: SheetSpec[] = [
 		columns: [
 			{ field: 'item_code', header: '품목코드', required: true, example: 'SM-306' },
 			{ field: 'unit', header: '단위', required: true, example: 'BOX' },
-			{ field: 'factor', header: '환산값', required: true, example: '100', note: '1 BOX가 재고 단위로 100개' }
+			{ field: 'factor', header: '환산값', required: true, example: '100', note: '1 BOX가 재고 단위로 100개' },
+			{ field: 'per_base', header: '재고 단위 기준', choices: YES_NO, empty: 'false', optional: true, example: '아니오', note: '예: 환산값을 거꾸로 적습니다. 1 재고 단위가 이 단위로 몇 개인지' }
 		]
 	},
 	{

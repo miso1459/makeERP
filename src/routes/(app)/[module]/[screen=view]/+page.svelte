@@ -7,6 +7,7 @@
 	import Screen from '#lib/components/Screen.svelte';
 	import SearchBar from '#lib/components/SearchBar.svelte';
 	import { docHref, docKind, type DocKindId } from '#lib/doc-kinds.ts';
+	import { show } from '#lib/formats.svelte.ts';
 	import { filterRows } from '#lib/filter.ts';
 	import { SCREENS, screenPath } from '#lib/screens.ts';
 	import { VIEWS, viewColumns, type View } from '#lib/views.ts';
@@ -58,6 +59,6 @@
 		empty={view.empty}
 	/>
 	<p class="note">
-		{data.rows.length === shown.length ? '' : `${data.rows.length}건 중 `}{shown.length}건{view.period === 'month' ? `, 합계 ${total.toLocaleString()}원` : ''}{view.note ? `. ${view.note}` : ''}
+		{data.rows.length === shown.length ? '' : `${data.rows.length}건 중 `}{shown.length}건{view.period === 'month' ? `, 합계 ${show(total.toFixed(2), 'amount')}원` : ''}{view.note ? `. ${view.note}` : ''}
 	</p>
 </Screen>

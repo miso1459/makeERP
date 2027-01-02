@@ -36,11 +36,11 @@
 		{ field: 'item_code', header: '품목코드', width: 120 },
 		{ field: 'item_name', header: '품목명', width: 190 },
 		{ field: 'unit', header: '단위', width: 75, align: 'center' },
-		{ field: 'qty', header: '수량', width: 95, type: 'number' },
-		{ field: 'done_qty', header: sale ? '출고 수량' : '입고 수량', width: 110, type: 'number' },
-		{ field: 'price', header: '가단가', width: 105, type: 'number' },
-		{ field: 'new_price', header: '진단가', width: 115, type: 'number', edit: data.writable, required: true },
-		{ field: 'today_price', header: '오늘 적용 단가', width: 130, type: 'number' }
+		{ field: 'qty', header: '수량', width: 95, type: 'number', as: 'qty' },
+		{ field: 'done_qty', header: sale ? '출고 수량' : '입고 수량', width: 110, type: 'number', as: 'qty' },
+		{ field: 'price', header: '가단가', width: 105, type: 'number', as: 'price' },
+		{ field: 'new_price', header: '진단가', width: 115, type: 'number', as: 'price', edit: data.writable, required: true },
+		{ field: 'today_price', header: '오늘 적용 단가', width: 130, type: 'number', as: 'price' }
 	]);
 	async function save() {
 		const count = chosen.length;

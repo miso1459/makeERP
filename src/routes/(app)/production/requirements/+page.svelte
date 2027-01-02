@@ -18,7 +18,7 @@
 		{ field: 'item_code', header: '생산품코드', width: 130 },
 		{ field: 'item_name', header: '생산품명', width: 220 },
 		{ field: 'unit', header: '단위', width: 80, align: 'center' },
-		{ field: 'qty', header: '만들 수량', width: 120, type: 'number', edit: true, required: true }
+		{ field: 'qty', header: '만들 수량', width: 120, type: 'number', as: 'qty', edit: true, required: true }
 	];
 	async function query() {
 		busy = true;

@@ -10,6 +10,8 @@ import { lockPosting } from '../stock/post.ts';
 import { removeMaster } from './codes.ts';
 import { plain } from './items.ts';
 import { loadRefs } from './refs.ts';
+import { fit } from '../../formats.ts';
+import { loadFormats } from '../settings.ts';
 import { factorsOf } from './units.ts';
 
 /** 단가를 읽는 조회는 이 파일에만 둔다. 적용종료일은 다음 이력의 전날이다. */
@@ -47,7 +49,7 @@ export function addPrice(actor: Actor, data: Record<string, unknown>) {
 		unit: input.text('unit', '단위', { required: true, max: 20 }),
 		direction: input.choice('direction', '거래구분', values(DIRECTION)),
 		start_date: input.date('start_date', '적용시작일'),
-		price: input.decimal('price', '단가', { scale: 4 }),
+		price: input.decimal('price', '단가', { scale: 6 }),
 		remark: input.text('remark', '비고')
 	};
 	input.done();
@@ -62,6 +64,7 @@ export function addPrice(actor: Actor, data: Record<string, unknown>) {
 			throw fieldError('partner_id', '매입 단가는 공급처나 외주처에만 등록합니다.');
 		const units = (await factorsOf(tx, [item])).get(item.id)!;
 		if (!units.has(row.unit)) throw fieldError('unit', `등록하지 않은 단위입니다. 쓸 수 있는 단위: ${[...units.keys()].join(', ')}`);
+		row.price = fit(row.price, (await loadFormats(tx)).price);
 		return (await insertRow(tx, actor, prices, row)).id;
 	});
 }

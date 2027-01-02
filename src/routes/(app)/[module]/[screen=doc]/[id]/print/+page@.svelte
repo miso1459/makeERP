@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { DOC_STATUS, labelOf } from '#lib/columns.ts';
+	import { showNumber, type NumberKind } from '#lib/formats.ts';
 	import { docKind } from '#lib/doc-kinds.ts';
 	import type { PageProps } from './$types';
 
@@ -7,10 +8,8 @@
 	const def = $derived(docKind(data.kind));
 	const shipment = $derived(data.kind === 'shipment');
 	const total = $derived(data.lines.reduce((sum, l) => sum + Number(l.amount ?? 0), 0));
-	const comma = (value: unknown) => {
-		const [whole, fraction] = String(value ?? '').split('.');
-		return whole.replace(/\B(?=(\d{3})+$)/g, ',') + (fraction ? `.${fraction}` : '');
-	};
+	/** 인쇄물에는 ≈ 표시를 넣지 않는다. */
+	const comma = (value: unknown, kind: NumberKind) => showNumber(value, data.formats[kind]).replace('≈', '');
 	const ready = $derived(data.head.status === 'confirmed');
 </script>
 
@@ -50,17 +49,17 @@
 			{#each data.lines as line, i (line.id)}
 				<tr>
 					<td class="center">{i + 1}</td><td>{line.item_code}</td><td>{line.item_name}</td><td>{line.spec}</td><td class="center">{line.unit}</td>
-					<td class="right">{comma(line.qty)}</td>
+					<td class="right">{comma(line.qty, 'qty')}</td>
 					{#if data.price}
-						<td class="right">{comma(line.price)}{line.price_kind === 'provisional' ? ' (가단가)' : ''}</td>
-						<td class="right">{comma(line.amount)}</td>
+						<td class="right">{comma(line.price, 'price')}{line.price_kind === 'provisional' ? ' (가단가)' : ''}</td>
+						<td class="right">{comma(line.amount, 'amount')}</td>
 					{/if}
 					<td class="center">{(shipment ? line.used_lots : line.due_date) ?? ''}</td><td>{line.remark}</td>
 				</tr>
 			{/each}
 		</tbody>
 		{#if data.price}
-			<tfoot><tr><td colspan="7" class="center">합계 (부가세 별도)</td><td class="right">{comma(total)}</td><td colspan="2"></td></tr></tfoot>
+			<tfoot><tr><td colspan="7" class="center">합계 (부가세 별도)</td><td class="right">{comma(total.toFixed(2), 'amount')}</td><td colspan="2"></td></tr></tfoot>
 		{/if}
 	</table>
 	{#if data.head.remark}<p class="mt-4">비고: {data.head.remark}</p>{/if}

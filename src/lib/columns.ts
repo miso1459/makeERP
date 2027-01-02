@@ -1,4 +1,5 @@
 /** 그리드와 엑셀 내보내기가 함께 쓰는 열 정의 */
+import type { NumberKind } from './formats.ts';
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'plain';
 export type Choice = { value: string; label: string; tone?: Tone };
 export type Col = {
@@ -8,6 +9,8 @@ export type Col = {
 	align?: 'left' | 'center' | 'right';
 	/** number는 오른쪽 정렬하고 엑셀에서 숫자로 쓴다. */
 	type?: 'text' | 'number' | 'date' | 'datetime' | 'check';
+	/** 시스템설정의 숫자 포맷으로 보이고 입력한다. 없으면 있는 그대로 보인다(소요량, 환산값, 순서). */
+	as?: NumberKind;
 	/** 저장된 값을 화면 이름으로 바꾼다. */
 	choices?: readonly Choice[];
 	/** 그리드에서 고칠 수 있는 열. 함수면 행마다 정한다. */
@@ -73,7 +76,7 @@ export const MONTH_END: Col[] = [
 	{ field: 'state', header: '재고 상태', width: 105, align: 'center', choices: STOCK_STATE },
 	{ field: 'lot_no', header: '로트번호', width: 140 },
 	{ field: 'unit', header: '단위', width: 75, align: 'center' },
-	{ field: 'qty', header: '월말 수량', width: 115, type: 'number' }
+	{ field: 'qty', header: '월말 수량', width: 115, type: 'number', as: 'qty' }
 ];
 
 const activeCol: Col = { field: 'is_active', header: '사용여부', width: 105, align: 'center', choices: ACTIVE };
@@ -92,14 +95,14 @@ export const LIST_COLUMNS = {
 		{ field: 'standard_routing_name', header: '표준공정', width: 130 },
 		{ field: 'allow_negative', header: '마이너스 재고', width: 130, align: 'center', choices: ALLOW },
 		{ field: 'lot_mode', header: '로트 관리', width: 105, align: 'center', choices: LOT_MODE },
-		{ field: 'safety_stock', header: '안전재고', width: 105, type: 'number' },
+		{ field: 'safety_stock', header: '안전재고', width: 105, type: 'number', as: 'qty' },
 		activeCol,
 		remarkCol
 	],
 	'unit-conversions': [
 		{ field: 'unit', header: '단위', width: 110, align: 'center' },
 		{ field: 'factor', header: '환산값', width: 120, type: 'number' },
-		{ field: 'base_unit', header: '재고 단위', width: 110, align: 'center' },
+		{ field: 'base_unit', header: '기준 단위', width: 110, align: 'center' },
 		{ field: 'item_count', header: '적용 품목 수', width: 130, type: 'number' },
 		remarkCol
 	],
@@ -109,6 +112,7 @@ export const LIST_COLUMNS = {
 		{ field: 'unit', header: '단위', width: 110, align: 'center' },
 		{ field: 'factor', header: '환산값', width: 120, type: 'number' },
 		{ field: 'base_unit', header: '재고 단위', width: 110, align: 'center' },
+		{ field: 'formula', header: '환산식', width: 180 },
 		remarkCol
 	],
 	partners: [
@@ -215,7 +219,7 @@ export const LIST_COLUMNS = {
 		{ field: 'unit', header: '단위', width: 80, align: 'center' },
 		{ field: 'start_date', header: '적용시작일', width: 125, type: 'date', align: 'center' },
 		{ field: 'end_date', header: '적용종료일', width: 125, type: 'date', align: 'center' },
-		{ field: 'price', header: '단가', width: 110, type: 'number' },
+		{ field: 'price', header: '단가', width: 110, type: 'number', as: 'price' },
 		remarkCol
 	],
 	users: [

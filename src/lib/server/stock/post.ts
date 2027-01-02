@@ -1,9 +1,10 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { fromQty, min, toQty } from '../../qty.ts';
+import { abs, divide, fromQty, halfStep, min, toQty } from '../../qty.ts';
 import { labelOf, STOCK_STATE } from '../../columns.ts';
 import type { Reader, Tx } from '../db/index.ts';
 import { docs, items, lots, stock_ledger, warehouses } from '../db/schema.ts';
 import { AppError, fieldError } from '../errors.ts';
+import { loadFormats } from '../settings.ts';
 
 export type State = 'ok' | 'wait' | 'bad' | 'hold';
 export type Item = typeof items.$inferSelect;
@@ -18,6 +19,11 @@ export type Move = {
 	offset_of?: number | null;
 };
 type Ledger = typeof stock_ledger.$inferSelect;
+/** 나누어떨어지지 않는 환산(1 DOZEN = 12 EA)을 전표에 쓴 품목. loose는 끝수로 보는 가장 큰 차이 */
+type Grain = { divisors: bigint[]; loose: bigint };
+/** 나눗셈에서 생기는 끝수 */
+const TINY = 20n;
+const MILLION = 10n ** 6n;
 
 /** 확정, 취소, 마감처럼 재고나 잔량을 읽고 바꾸는 일은 모두 이 잠금으로 차례를 지킨다. */
 export const lockPosting = (tx: Tx) =>
@@ -82,6 +88,10 @@ export class Posting {
 	/** 바뀐 품목과 창고, 그중 가장 이른 날짜 */
 	#touched = new Map<string, { item: number; warehouse: number; date: string }>();
 	#items = new Map<number, Item>();
+	#grains = new Map<number, Grain | null>();
+	#half: bigint | undefined;
+	/** 재고 단위가 아닌 단위로 입력한 이 전표의 줄과 그 품목 */
+	#converted: Map<number, number> | undefined;
 
 	constructor(tx: Tx, doc: Doc, userId: number | null) {
 		this.tx = tx;
@@ -97,14 +107,80 @@ export class Posting {
 		return this.#items.get(id)!;
 	}
 
+	async #grain(itemId: number): Promise<Grain | null> {
+		if (!this.#grains.has(itemId)) {
+			const rows = (await this.tx.execute(sql`
+				select distinct divisor::text as divisor from doc_lines where item_id = ${itemId} and mod(1000000, divisor) <> 0 order by 1
+			`)) as unknown as { divisor: string }[];
+			const divisors = rows.map((r) => toQty(r.divisor));
+			const most = divisors.reduce((a, b) => (a > b ? a : b), 0n);
+			this.#grains.set(itemId, rows.length ? { divisors, loose: min(await this.#display(), (MILLION * MILLION) / most / 4n) } : null);
+		}
+		return this.#grains.get(itemId)!;
+	}
+	async #display() {
+		return (this.#half ??= halfStep((await loadFormats(this.tx)).qty));
+	}
+
+	/** 환산에서 생긴 끝수로 볼 차이. 나누어떨어지는 품목은 0이다. */
+	async looseOf(itemId: number): Promise<bigint> {
+		return (await this.#grain(itemId))?.loose ?? 0n;
+	}
+
+	/** 입력한 수량과 재고가 이만큼 다르면 같은 것으로 본다. 재고 단위로 입력한 줄은 화면에 보이는 값끼리 비교한다. */
+	async #slack(itemId: number, lineId: number | null): Promise<bigint> {
+		return (await this.#isConverted(itemId, lineId)) ? this.looseOf(itemId) : this.#display();
+	}
+
+	async #isConverted(itemId: number, lineId: number | null) {
+		if (!this.#converted) {
+			const rows = (await this.tx.execute(
+				sql`select id::int as id, item_id::int as item from doc_lines where doc_id = ${this.doc.id} and factor <> divisor`
+			)) as unknown as { id: number; item: number }[];
+			this.#converted = new Map(rows.map((r) => [r.id, r.item]));
+		}
+		return lineId !== null && this.#converted.get(lineId) === itemId;
+	}
+
+	/**
+	 * 잔량이 전표 단위의 배수에서 끝수만큼 벗어났으면 그 배수를 돌려준다.
+	 * 재고 단위로 입력한 수량(0.17 DOZEN)은 이미 반올림한 값이므로 가까운 정수 배수(2 EA)를 먼저 찾는다.
+	 */
+	#settled({ divisors, loose }: Grain, balance: bigint, converted: boolean): bigint {
+		const steps = [[1n, TINY], [10n, TINY], [100n, TINY]];
+		for (const [times, limit] of converted ? [...steps, [1n, loose]] : [[1n, loose], ...steps])
+			for (const d of divisors) {
+				const near = divide(divide(balance * d * times, MILLION * MILLION) * MILLION * MILLION, d * times);
+				if (abs(near - balance) <= min(limit, loose)) return near;
+			}
+		return balance;
+	}
+
 	#touch(item: number, warehouse: number, date: string) {
 		const key = `${item}/${warehouse}`;
 		const old = this.#touched.get(key);
 		if (!old || date < old.date) this.#touched.set(key, { item, warehouse, date });
 	}
 
-	async add(moves: Move[], date = this.doc.doc_date) {
-		const rows = moves.filter((m) => m.qty !== 0n);
+	/**
+	 * 수불을 쌓는다. 나누어떨어지지 않는 환산을 쓰는 품목은 쌓은 뒤의 가용과 불량이 전표 단위의 배수가 되게 끝수를 맞춘다.
+	 * exact이면(출하검사처럼 들어온 만큼 나가야 하는 수불) 그대로 쌓는다.
+	 */
+	async add(moves: Move[], date = this.doc.doc_date, { exact = false } = {}) {
+		const rows: Move[] = [];
+		const balances = new Map<string, bigint>();
+		for (const m of moves) {
+			const grain = m.qty === 0n || exact || m.offset_of || !['ok', 'bad'].includes(m.state) ? null : await this.#grain(m.item_id);
+			if (!grain || (m.lot_id === null && (await this.item(m.item_id)).lot_mode !== 'none')) {
+				if (m.qty !== 0n) rows.push(m);
+				continue;
+			}
+			const key = `${m.item_id}/${m.warehouse_id}/${m.state}/${m.lot_id}`;
+			const before = balances.get(key) ?? (await this.#balance(m));
+			const after = this.#settled(grain, before + m.qty, await this.#isConverted(m.item_id, m.line_id));
+			balances.set(key, after);
+			if (after !== before) rows.push({ ...m, qty: after - before });
+		}
 		if (rows.length === 0) return;
 		for (let i = 0; i < rows.length; i += 1000)
 			await this.tx.insert(stock_ledger).values(
@@ -119,6 +195,20 @@ export class Posting {
 		for (const m of rows) this.#touch(m.item_id, m.warehouse_id, date);
 	}
 
+	async #balance({ item_id, warehouse_id, state, lot_id }: Move) {
+		const [row] = (await this.tx.execute(sql`
+			select qty::text as qty from stock
+			where item_id = ${item_id} and warehouse_id = ${warehouse_id} and state = ${state} and lot_id is not distinct from ${lot_id}
+		`)) as unknown as { qty: string }[];
+		return toQty(row?.qty);
+	}
+
+	/** 이만큼 뺄 때 재고와의 차이가 끝수이면 재고를 모두 뺀다. */
+	async whole(move: Omit<Move, 'qty'>, qty: bigint): Promise<bigint> {
+		const all = usable((await loadSeries(this.tx, move.item_id, move.warehouse_id, move.state)).get(move.lot_id), this.doc.doc_date);
+		return all > 0n && abs(all - qty) <= (await this.#slack(move.item_id, move.line_id)) ? all : qty;
+	}
+
 	/**
 	 * 차감할 수량을 로트로 나눈다. 모자라면 마이너스를 허용한 가용 재고만 로트 미지정으로 나눈다.
 	 * exact이면(받는 쪽 로트를 알아야 하는 이동) 있는 로트만 쓴다.
@@ -127,10 +217,12 @@ export class Posting {
 		itemId: number,
 		warehouse_id: number,
 		qty: bigint,
-		{ state = 'ok', prefer = null, exact = false }: { state?: State; prefer?: number | null; exact?: boolean } = {}
+		{ line = null, state = 'ok', prefer = null, exact = false }: { line?: number | null; state?: State; prefer?: number | null; exact?: boolean } = {}
 	): Promise<{ lot_id: number | null; qty: bigint }[]> {
 		const item = await this.item(itemId);
-		if (item.lot_mode === 'none') return [{ lot_id: null, qty }];
+		if (item.lot_mode === 'none')
+			return [{ lot_id: null, qty: await this.whole({ line_id: line, item_id: itemId, warehouse_id, state, lot_id: null }, qty) }];
+		const slack = await this.#slack(itemId, line);
 		const date = this.doc.doc_date;
 		const series = await loadSeries(this.tx, itemId, warehouse_id, state);
 		const known = await lotsOf(this.tx, [...series.keys()].filter((id) => id !== null));
@@ -141,11 +233,13 @@ export class Posting {
 		const result: { lot_id: number | null; qty: bigint }[] = [];
 		let left = qty;
 		for (const lot of order) {
-			if (left === 0n) break;
-			const take = min(left, usable(series.get(lot.id), date));
-			if (take <= 0n) continue;
-			result.push({ lot_id: lot.id, qty: take });
-			left -= take;
+			const free = usable(series.get(lot.id), date);
+			if (left <= 0n) break;
+			if (free <= 0n) continue;
+			const all = abs(free - left) <= slack;
+			result.push({ lot_id: lot.id, qty: all ? free : min(left, free) });
+			left = all ? 0n : left - min(left, free);
+			if (left <= slack) left = 0n;
 		}
 		if (left > 0n) {
 			if (exact || state !== 'ok' || !item.allow_negative) {
@@ -212,6 +306,7 @@ export class Posting {
 
 	/** 아직 메우지 않은 미지정 차감. 차감한 차례대로 준다. */
 	async openShortages(item: number, warehouse: number, until = '9999-12-31') {
+		const tiny = min(TINY, await this.looseOf(item));
 		const rows = (await this.tx.execute(sql`
 			select l.id, l.date::text as date, l.doc_id, l.line_id, (-l.qty - coalesce((
 				select sum(o.qty) from stock_ledger o where o.offset_of = l.id and o.lot_id is null
@@ -231,7 +326,7 @@ export class Posting {
 				line_id: r.line_id === null ? null : Number(r.line_id),
 				qty: toQty(r.qty)
 			}))
-			.filter((r) => r.qty > 0n);
+			.filter((r) => r.qty > tiny);
 	}
 
 	/** 미지정 차감에 붙는 수불(미지정 조정, 외주 반품의 되돌림)을 쌓고 남은 수량을 돌려준다. */
@@ -376,9 +471,23 @@ export class Posting {
 		}
 	}
 
+	/** 취소하거나 상계한 뒤 끝수만 남은 재고를 0으로 만든다. */
+	async #sweep(item_id: number, warehouse_id: number, date: string) {
+		const tiny = min(TINY, await this.looseOf(item_id));
+		if (tiny === 0n) return;
+		const rows = (await this.tx.execute(sql`
+			select s.state, s.lot_id::int as lot_id, s.qty::text as qty, greatest(${date}::date,
+				(select max(g.date) from stock_ledger g where g.doc_id = ${this.doc.id} and g.item_id = s.item_id and g.warehouse_id = s.warehouse_id))::text as date
+			from stock s where s.item_id = ${item_id} and s.warehouse_id = ${warehouse_id} and s.state in ('ok', 'bad') and s.qty <> 0 and abs(s.qty) <= ${fromQty(tiny)}
+		`)) as unknown as { state: State; lot_id: number | null; qty: string; date: string }[];
+		for (const r of rows)
+			await this.add([{ line_id: null, item_id, warehouse_id, state: r.state, lot_id: r.lot_id, qty: -toQty(r.qty) }], r.date, { exact: true });
+	}
+
 	/** 상계하고, 하루라도 0보다 작은 재고가 생겼는지 검사한다. */
 	async finish() {
 		for (const { item, warehouse, date } of [...this.#touched.values()]) await this.#settle(item, warehouse, date);
+		for (const { item, warehouse, date } of [...this.#touched.values()]) await this.#sweep(item, warehouse, date);
 		const problems: string[] = [];
 		for (const { item, warehouse, date } of this.#touched.values()) {
 			const rows = (await this.tx.execute(sql`
@@ -388,7 +497,7 @@ export class Posting {
 					from stock_ledger where item_id = ${item} and warehouse_id = ${warehouse} and ${FREE}
 					group by state, lot_id, date
 				) b left join lots l on l.id = b.lot_id join items i on i.id = ${item}
-				where b.balance < 0 and b.date >= ${date} and not (b.state = 'ok' and b.lot_id is null and i.allow_negative)
+				where b.balance < ${fromQty(-min(TINY, await this.looseOf(item)))} and b.date >= ${date} and not (b.state = 'ok' and b.lot_id is null and i.allow_negative)
 				order by b.state, b.lot_id, b.balance
 			`)) as unknown as { state: string; lot_no: string | null; date: string; short: string }[];
 			const info = await this.item(item);

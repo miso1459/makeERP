@@ -14,8 +14,8 @@ export function docListColumns(kind: DocKindId, price: boolean): Col[] {
 		...(def.warehouses ? [{ field: 'warehouse_name', header: def.warehouses[0], width: 130 }] : []),
 		...(def.warehouses?.[1] ? [{ field: 'to_warehouse_name', header: def.warehouses[1], width: 130 }] : []),
 		{ field: 'item_text', header: '품목', width: 230 },
-		{ field: 'qty', header: '수량', width: 100, type: 'number' },
-		...(def.price && price ? [{ field: 'amount', header: '금액', width: 120, type: 'number' } as Col] : []),
+		{ field: 'qty', header: '수량', width: 100, type: 'number', as: 'qty' },
+		...(def.price && price ? [{ field: 'amount', header: '금액', width: 120, type: 'number', as: 'amount' } as Col] : []),
 		...(def.price && def.order && price
 			? [{ field: 'price_kind', header: '단가구분', width: 105, align: 'center', choices: PRICE_KIND } as Col]
 			: []),
@@ -36,8 +36,8 @@ const ITEM: Col[] = [
 const SPEC: Col = { field: 'spec', header: '규격', width: 120 };
 const SOURCE: Col = { field: 'source_no', header: '원전표', width: 135 };
 const UNIT: Col = { field: 'unit', header: '단위', width: 75, align: 'center' };
-const LEFT: Col = { field: 'left_qty', header: '잔량', width: 95, type: 'number' };
-const QTY: Col = { field: 'qty', header: '수량', width: 100, type: 'number', edit: true, required: true };
+const LEFT: Col = { field: 'left_qty', header: '잔량', width: 95, type: 'number', as: 'qty' };
+const QTY: Col = { field: 'qty', header: '수량', width: 100, type: 'number', as: 'qty', edit: true, required: true };
 const LOT: Col = { field: 'lot_no', header: '로트번호', width: 135, edit: hasLot };
 const REMARK: Col = { field: 'remark', header: '비고', width: 160, edit: true };
 const DUE: Col = { field: 'due_date', header: '납기', width: 125, type: 'date', align: 'center', edit: true };
@@ -46,8 +46,8 @@ const STATE: Col = {
 	choices: STOCK_STATE.filter((c) => c.value === 'ok' || c.value === 'bad')
 };
 const price = (edit: Col['edit']): Col[] => [
-	{ field: 'price', header: '단가', width: 105, type: 'number', edit },
-	{ field: 'amount', header: '금액', width: 115, type: 'number' }
+	{ field: 'price', header: '단가', width: 105, type: 'number', as: 'price', edit },
+	{ field: 'amount', header: '금액', width: 115, type: 'number', as: 'amount' }
 ];
 const ORDER_PRICE: Col[] = [
 	price(true)[0],
@@ -59,7 +59,7 @@ const ORDER_PRICE: Col[] = [
 export function docLineColumns(kind: DocKindId, { price: show, defects }: { price: boolean; defects: readonly Choice[] }): Col[] {
 	const bad = (good: string, no: string): Col[] => [
 		{ ...QTY, header: good },
-		{ field: 'bad_qty', header: no, width: 100, type: 'number', edit: true },
+		{ field: 'bad_qty', header: no, width: 100, type: 'number', as: 'qty', edit: true },
 		{ field: 'defect_type_id', header: '불량 유형', width: 130, align: 'center', choices: defects, edit: true }
 	];
 	const columns = (): Col[] => {
@@ -68,9 +68,9 @@ export function docLineColumns(kind: DocKindId, { price: show, defects }: { pric
 			case 'stock_count':
 				return [
 					...ITEM, SPEC, UNIT, STATE, LOT,
-					{ field: 'system_qty', header: '전산 수량', width: 105, type: 'number' },
+					{ field: 'system_qty', header: '전산 수량', width: 105, type: 'number', as: 'qty' },
 					{ ...QTY, header: kind === 'stock_count' ? '실사 수량' : '조정 후 수량', width: 120 },
-					{ field: 'diff_qty', header: '차이', width: 95, type: 'number' },
+					{ field: 'diff_qty', header: '차이', width: 95, type: 'number', as: 'qty' },
 					...(kind === 'stock_adjust' ? [{ field: 'reason', header: '사유', width: 200, edit: true, required: true }] : []),
 					REMARK
 				];
@@ -119,7 +119,7 @@ export function docLineColumns(kind: DocKindId, { price: show, defects }: { pric
 				];
 			case 'shipment':
 				return [
-					SOURCE, ...ITEM, UNIT, LEFT, { field: 'request_qty', header: '검사 요청', width: 105, type: 'number' }, QTY, LOT,
+					SOURCE, ...ITEM, UNIT, LEFT, { field: 'request_qty', header: '검사 요청', width: 105, type: 'number', as: 'qty' }, QTY, LOT,
 					...price(false), { field: 'used_lots', header: '나간 로트', width: 170 }, REMARK
 				];
 			case 'sales_return':
@@ -165,9 +165,9 @@ export function batchColumns(kind: DocKindId): Col[] {
 		...ITEM,
 		UNIT,
 		LEFT,
-		...(kind === 'shipment' ? [{ field: 'stock', header: '가용 재고', width: 105, type: 'number' } as Col] : []),
+		...(kind === 'shipment' ? [{ field: 'stock', header: '가용 재고', width: 105, type: 'number', as: 'qty' } as Col] : []),
 		{ ...QTY, header: back ? '반품 수량' : kind === 'shipment' ? '출고 수량' : '입고 수량', width: 115 },
-		{ field: 'draft_qty', header: '작성 중', width: 90, type: 'number' },
+		{ field: 'draft_qty', header: '작성 중', width: 90, type: 'number', as: 'qty' },
 		...(kind === 'purchase_return' ? [STATE] : []),
 		{ ...LOT, edit: kind === 'purchase_return' ? false : hasLot },
 		...(inbound
@@ -227,7 +227,7 @@ export const CLOSING_SCREENS = {
 export const PROVISIONAL_SCREENS = { provisional: 'purchase', 'sales-provisional': 'sale' } as const;
 
 const MONTH: Col = { field: 'month', header: '마감월', width: 95, align: 'center' };
-const won = (field: string, header: string, width = 125): Col => ({ field, header, width, type: 'number' });
+const won = (field: string, header: string, width = 125): Col => ({ field, header, width, type: 'number', as: 'amount' });
 export const closingColumns = (screen: keyof typeof CLOSING_SCREENS): Col[] => {
 	const { partner, plus, back } = CLOSING_SCREENS[screen];
 	return [

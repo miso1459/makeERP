@@ -19,6 +19,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 			system_external: row.system_external,
 			allow_server_subnet: row.allow_server_subnet,
 			auto_confirm: Object.fromEntries(AUTO_CONFIRM.map((a) => [a.id, isAuto(a.id, row.auto_confirm)])),
+			qty_scale: row.qty_scale,
+			price_scale: row.price_scale,
+			amount_scale: row.amount_scale,
 			networks: await db()
 				.select({ id: allowed_networks.id, name: allowed_networks.name, cidr: allowed_networks.cidr, audit: auditOf('allowed_networks') })
 				.from(allowed_networks)

@@ -19,6 +19,7 @@
 	import { filterRows } from '#lib/filter.ts';
 	import { EditForm } from '#lib/form.svelte.ts';
 	import { LineSet, type Line } from '#lib/lines.svelte.ts';
+	import { formats, show as showNumber } from '#lib/formats.svelte.ts';
 	import { amountOf, fromQty, toQty } from '#lib/qty.ts';
 	import type { ScreenId } from '#lib/screens.ts';
 	import type { PageData } from './$types';
@@ -53,7 +54,7 @@
 	function derive(row: Line) {
 		try {
 			return {
-				...('price' in row && { amount: row.price ? amountOf(row.qty, row.price) : null }),
+				...('price' in row && { amount: row.price ? amountOf(row.qty, row.price, formats().amount) : null }),
 				...('system_qty' in row && row.system_qty !== null && { diff_qty: fromQty(toQty(row.qty) - toQty(row.system_qty)) })
 			};
 		} catch {
@@ -96,7 +97,7 @@
 	};
 	const sum = (field: string) => {
 		try {
-			return fromQty(lines.rows.reduce((total, r) => total + toQty(r[field]), 0n)).replace(/\B(?=(\d{3})+(?!\d))(?<!\.\d*)/g, ',');
+			return showNumber(fromQty(lines.rows.reduce((total, r) => total + toQty(r[field]), 0n)), 'amount');
 		} catch {
 			return '';
 		}
@@ -327,9 +328,9 @@
 		{ field: 'item_name', header: '자재명', width: 190 },
 		{ field: 'unit', header: '단위', width: 75, align: 'center' },
 		{ field: 'unit_qty', header: '단위당 소요량', width: 125, type: 'number' },
-		{ field: 'need_qty', header: '필요 수량', width: 110, type: 'number' },
-		{ field: 'done_qty', header: kind === 'production_order' ? '차감 수량' : '보낸 수량', width: 110, type: 'number' },
-		...(data.access.price && kind === 'subcontract_order' ? [{ field: 'price', header: '유상 단가', width: 110, type: 'number' } as Col] : [])
+		{ field: 'need_qty', header: '필요 수량', width: 110, type: 'number', as: 'qty' },
+		{ field: 'done_qty', header: kind === 'production_order' ? '차감 수량' : '보낸 수량', width: 110, type: 'number', as: 'qty' },
+		...(data.access.price && kind === 'subcontract_order' ? [{ field: 'price', header: '유상 단가', width: 110, type: 'number', as: 'price' } as Col] : [])
 	]);
 	/** 공정과 자재는 전표를 확정할 때 프로그램이 만들고 고치지 않는다. */
 	const made = (row: GridRow) => {
@@ -339,10 +340,10 @@
 	const STEPS: Col[] = [
 		{ field: 'seq', header: '순서', width: 70, type: 'number' },
 		{ field: 'name', header: '공정', width: 130 },
-		{ field: 'limit', header: '넣을 수 있는 합계', width: 150, type: 'number' },
-		{ field: 'good', header: '양품', width: 95, type: 'number' },
-		{ field: 'bad', header: '불량', width: 95, type: 'number' },
-		{ field: 'left', header: '남은 수량', width: 110, type: 'number' }
+		{ field: 'limit', header: '넣을 수 있는 합계', width: 150, type: 'number', as: 'qty' },
+		{ field: 'good', header: '양품', width: 95, type: 'number', as: 'qty' },
+		{ field: 'bad', header: '불량', width: 95, type: 'number', as: 'qty' },
+		{ field: 'left', header: '남은 수량', width: 110, type: 'number', as: 'qty' }
 	];
 </script>
 
@@ -494,8 +495,8 @@
 						{#each parts as part (part.item_id)}
 							{const lack = $derived(toQty(part.need) > toQty(part.stock))}
 							<tr class="*:border-t *:border-line *:px-3 *:py-1">
-								<td>{part.code}</td><td>{part.name}</td><td class="text-right">{part.need}</td>
-								<td class={['text-right', lack && 'font-semibold text-bad']}>{part.stock}</td><td>{part.unit}</td>
+								<td>{part.code}</td><td>{part.name}</td><td class="text-right">{showNumber(part.need, 'qty')}</td>
+								<td class={['text-right', lack && 'font-semibold text-bad']}>{showNumber(part.stock, 'qty')}</td><td>{part.unit}</td>
 								<td>
 									{#if part.lot_mode === 'none'}<span class="note">로트 사용안함</span>
 									{:else}
@@ -506,7 +507,7 @@
 											onchange={(e) => lines.edit(selected.key, 'lot_picks', { ...picks, [part.item_id]: Number(e.currentTarget.value) || undefined })}
 										>
 											<option value="">자동(먼저 들어온 로트부터)</option>
-											{#each part.lots as lot (lot.id)}<option value={String(lot.id)}>{lot.lot_no} ({lot.qty}){lot.expired ? ' 기한 지남' : ''}</option>{/each}
+											{#each part.lots as lot (lot.id)}<option value={String(lot.id)}>{lot.lot_no} ({showNumber(lot.qty, 'qty')}){lot.expired ? ' 기한 지남' : ''}</option>{/each}
 										</select>
 									{/if}
 								</td>

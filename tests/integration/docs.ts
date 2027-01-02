@@ -54,8 +54,8 @@ export const read = async (kind: DocKindId, docId: number) => (await readDoc(db(
 export const sources = (kind: DocKindId, { date = '2027-12-31', ...f }: { date?: string; partner_id?: number; warehouse_id?: number } = {}) =>
 	listSources(db(), kind, { partner_id: null, warehouse_id: null, price: true, ...f, date });
 /** 불러온 줄을 그대로, 또는 수량을 바꿔 쓴다. */
-export async function load(kind: DocKindId, match: (row: Record<string, unknown>) => boolean, more: Record<string, unknown> = {}) {
-	const rows = (await sources(kind)).filter(match);
+export async function load(kind: DocKindId, match: (row: Record<string, unknown>) => boolean, more: Record<string, unknown> = {}, from: Parameters<typeof sources>[1] = {}) {
+	const rows = (await sources(kind, from)).filter(match);
 	expect(rows.length).toBeGreaterThan(0);
 	return rows.map((r) => ({ ...r, ...more }));
 }

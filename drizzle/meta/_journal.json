@@ -57,6 +57,13 @@
       "when": 1798862590506,
       "tag": "0007_standard_routing",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798865167422,
+      "tag": "0008_number_format",
+      "breakpoints": true
     }
   ]
 }

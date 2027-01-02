@@ -1,8 +1,9 @@
 import { eq, sql } from 'drizzle-orm';
-import { amountOf, divide, fromQty, min, toQty } from '../../qty.ts';
+import { abs, amountOf, fromBase, fromQty, min, toQty } from '../../qty.ts';
 import { updateRow } from '../crud.ts';
 import { doc_lines, docs } from '../db/schema.ts';
 import { AppError, fieldError } from '../errors.ts';
+import { loadFormats } from '../settings.ts';
 import { openDay } from '../stock/post.ts';
 import { checkRemaining, findLot, type Context, type Handler, type Line } from './core.ts';
 import { needSource, orderHandler } from './purchase.ts';
@@ -46,6 +47,7 @@ export const shipment: Handler = {
 				const item = c.items.get(line.item_id)!;
 				await tx.update(doc_lines).set({ request_qty: line.qty }).where(eq(doc_lines.id, line.id));
 				for (const { lot_id, qty } of await post.allocate(item.id, warehouse_id, toQty(line.base_qty), {
+					line: line.id,
 					prefer: await findLot(tx, item, line.lot_no),
 					exact: true
 				})) {
@@ -70,6 +72,7 @@ export const shipment: Handler = {
 			const item = c.items.get(line.item_id)!;
 			if (!reserved) {
 				for (const { lot_id, qty } of await post.allocate(item.id, warehouse_id, toQty(line.base_qty), {
+					line: line.id,
 					prefer: await findLot(tx, item, line.lot_no)
 				}))
 					await post.add([{ line_id: line.id, item_id: item.id, warehouse_id, state: 'ok', lot_id, qty: -qty }]);
@@ -78,13 +81,14 @@ export const shipment: Handler = {
 			const lots = await held(c, line);
 			const passed = lots.reduce((sum, l) => sum + l.qty, 0n);
 			for (const { lot_id, qty, state } of lots)
-				await post.add([{ line_id: line.id, item_id: item.id, warehouse_id, state, lot_id, qty: -qty }]);
-			if (passed === toQty(line.base_qty)) continue;
+				await post.add([{ line_id: line.id, item_id: item.id, warehouse_id, state, lot_id, qty: -qty }], undefined, { exact: true });
+			const loose = await post.looseOf(item.id);
+			if (abs(passed - toQty(line.base_qty)) <= loose) continue;
 			short.push(`${item.code} ${fromQty(passed)} ${item.unit}`);
-			const qty = fromQty(divide(passed * 10n ** 6n, toQty(line.factor)));
+			const qty = fromQty(fromBase(passed, line, loose));
 			await tx
 				.update(doc_lines)
-				.set({ qty, base_qty: fromQty(passed), amount: line.price === null ? null : amountOf(qty, line.price), modified_by: c.actor.userId, modified_at: sql`now()` })
+				.set({ qty, base_qty: fromQty(passed), amount: line.price === null ? null : amountOf(qty, line.price, (await loadFormats(tx)).amount), modified_by: c.actor.userId, modified_at: sql`now()` })
 				.where(eq(doc_lines.id, line.id));
 		}
 		return [
@@ -110,7 +114,8 @@ export const shipment: Handler = {
 					{ ...back, state: 'ok', qty: toQty(qty) },
 					{ ...back, state: 'hold', qty: -toQty(qty) }
 				],
-				date < open ? open : date
+				date < open ? open : date,
+				{ exact: true }
 			);
 		}
 	}
@@ -141,13 +146,15 @@ export const sales_return: Handler = {
 						or (l.source_line_id = ${source.line.id} and d.kind = 'sales_return' and g.state = 'bad'))
 					group by g.lot_id having sum(g.qty) < 0 order by max(g.id) desc
 				`)) as unknown as { lot_id: number | null; qty: string }[];
+				const loose = await post.looseOf(item.id);
 				for (const used of returns) {
-					if (!used.lot_id || left === 0n) continue;
-					const take = min(left, -toQty(used.qty));
+					if (!used.lot_id || left <= 0n) continue;
+					const sold = -toQty(used.qty);
+					const take = abs(sold - left) <= loose ? sold : min(left, sold);
 					await post.add([{ ...row, lot_id: used.lot_id, qty: take }]);
 					left -= take;
 				}
-				if (left > 0n)
+				if (left > loose)
 					throw fieldError('lot_no', `${item.code}: 로트 없이 출고한 수량입니다. 반품한 제품의 로트번호를 입력하세요.`);
 				continue;
 			}

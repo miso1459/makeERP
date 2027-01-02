@@ -1,6 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
-import { fromQty, timesUnit, toQty } from '../../qty.ts';
+import { fromQty, halfStep, timesUnit, toQty } from '../../qty.ts';
 import { today } from '../input.ts';
+import { loadFormats, QTY_SCALE } from '../settings.ts';
 import type { Reader, Tx } from '../db/index.ts';
 import { doc_lines, docs, lots, order_parts, order_steps } from '../db/schema.ts';
 import { AppError } from '../errors.ts';
@@ -50,6 +51,7 @@ export const production_order: Handler = {
 				step_id: byProcess ? steps[stepOf(routing, b)].id : fixed.id
 			}))
 		);
+		return tooSmall(tx, [line.id]);
 	}
 };
 
@@ -121,20 +123,50 @@ export function orderLeft(orderQty: string, steps: StepState[]): bigint {
 }
 
 export async function checkSteps(tx: Tx, orderLineId: number) {
+	// 자릿수보다 자세한 오더를 보이는 수량으로 마칠 수 있다.
+	const half = halfStep((await loadFormats(tx)).qty);
 	for (const step of (await stepStates(tx, [orderLineId])).get(orderLineId) ?? [])
-		if (toQty(step.left) < 0n)
+		if (toQty(step.left) < -half)
 			throw new AppError(
 				`${step.name}: 넣을 수 있는 수량(${step.limit})보다 ${step.left.slice(1)} 많아집니다. ${step.seq === 10 ? '' : '앞 공정의 양품이나 합격 수량을 확인하세요.'}`.trim(),
 				{ qty: '넣을 수 있는 수량을 넘었습니다.' }
 			);
 }
 
-/** 이 실적으로 차감할 부품과 수량 */
-export const partsFor = async (reader: Reader, stepId: number, total: bigint) =>
-	(await reader.select().from(order_parts).where(eq(order_parts.step_id, stepId)).orderBy(order_parts.id)).map((p) => ({
-		item_id: p.item_id,
-		qty: timesUnit(total, p.unit_qty)
-	}));
+/**
+ * 이 실적으로 차감할 부품과 수량. 실적마다 반올림하면 작은 소요량이 사라지므로,
+ * 지금까지의 실적에 드는 수량에서 이미 차감한 수량을 뺀다. line은 지금 확정하는 실적의 줄이다.
+ */
+export async function partsFor(reader: Reader, stepId: number, total: bigint, line?: { id: number; doc_id: number }) {
+	const parts = await reader.select().from(order_parts).where(eq(order_parts.step_id, stepId)).orderBy(order_parts.id);
+	if (parts.length === 0) return [];
+	const { qty: scale } = await loadFormats(reader);
+	const [made] = (await reader.execute(sql`
+		select coalesce(sum(l.qty + coalesce(l.bad_qty, 0)), 0)::text as qty from doc_lines l join docs d on d.id = l.doc_id
+		where l.step_id = ${stepId} and d.kind = 'production_result' and d.status = 'confirmed'
+			${line ? sql`and (l.doc_id <> ${line.doc_id} or l.id < ${line.id})` : sql``}
+	`)) as unknown as { qty: string }[];
+	const used = (await reader.execute(sql`
+		select g.item_id::int as item_id, (-sum(g.qty))::text as qty from stock_ledger g join doc_lines l on l.id = g.line_id join docs d on d.id = l.doc_id
+		where l.step_id = ${stepId} and d.kind = 'production_result' and d.status = 'confirmed' and g.item_id <> l.item_id group by 1
+	`)) as unknown as { item_id: number; qty: string }[];
+	return parts.map((p) => {
+		const need = timesUnit(toQty(made.qty) + total, p.unit_qty, scale) - toQty(used.find((u) => u.item_id === p.item_id)?.qty);
+		return { item_id: p.item_id, qty: need > 0n ? need : 0n };
+	});
+}
+/** 오더를 모두 만들어도 반올림하면 0이 되어 차감되지 않는 자재 */
+export async function tooSmall(tx: Tx, lineIds: number[]): Promise<string> {
+	const rows = (await tx.execute(sql`
+		select distinct i.code from order_parts p join doc_lines l on l.id = p.line_id join items i on i.id = p.item_id
+		where p.line_id in ${lineIds} and ${NEED} = 0 order by 1
+	`)) as unknown as { code: string }[];
+	return rows.length
+		? `필요 수량이 수량 자릿수보다 작아 차감되지 않는 자재가 있습니다: ${rows.map((r) => r.code).join(', ')}. 더 작은 재고 단위로 등록하거나 시스템설정의 수량 자릿수를 늘리세요.`
+		: '';
+}
+/** 오더 줄(l)에 드는 자재(p)의 수량 */
+export const NEED = sql`round(p.unit_qty * l.qty * l.factor / l.divisor, ${QTY_SCALE})`;
 
 async function orderOf(tx: Tx, line: Pick<Line, 'source_line_id' | 'step_id'>) {
 	const [step] = line.step_id ? await tx.select().from(order_steps).where(eq(order_steps.id, line.step_id)) : [];
@@ -177,7 +209,8 @@ export const production_result: Handler = {
 
 /** 양품과 불량을 더한 수량만큼 그 공정의 부품을 차감한다. */
 async function consume({ tx, post }: Context, line: Line, stepId: number, warehouse_id: number) {
-	for (const part of await partsFor(tx, stepId, toQty(line.qty) + toQty(line.bad_qty))) {
+	for (const part of await partsFor(tx, stepId, toQty(line.qty) + toQty(line.bad_qty), line)) {
+		if (part.qty === 0n) continue;
 		const prefer = line.lot_picks?.[part.item_id] ?? null;
 		if (prefer && !(await tx.$count(lots, sql`${lots.id} = ${prefer} and ${lots.item_id} = ${part.item_id}`)))
 			throw new AppError('고른 로트를 찾을 수 없습니다. 다시 고르세요.');

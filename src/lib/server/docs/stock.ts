@@ -1,8 +1,9 @@
 import { eq, sql } from 'drizzle-orm';
-import { fromQty, toQty } from '../../qty.ts';
+import { abs, fromQty, halfStep, roundTo, toQty } from '../../qty.ts';
 import type { Tx } from '../db/index.ts';
 import { doc_lines } from '../db/schema.ts';
 import { AppError } from '../errors.ts';
+import { loadFormats } from '../settings.ts';
 import type { Item, State } from '../stock/post.ts';
 import { findLot, type Context, type Handler, type Prepare } from './core.ts';
 
@@ -34,6 +35,14 @@ async function lotKey(tx: Tx, item: Parameters<typeof findLot>[1], lot_no: strin
 	}
 }
 
+/** 그날의 전산 수량을 불러와 그대로 둔 줄 */
+export async function sameAsStock({ tx, doc, line, item }: Parameters<NonNullable<Handler['untouched']>>[0]) {
+	const lot_id = await lotKey(tx, item, line.lot_no);
+	if (lot_id === undefined) return false;
+	const key = { item_id: item.id, warehouse_id: doc.warehouse_id!, state: line.stock_state ?? (doc.kind === 'disposal' ? 'bad' : 'ok'), lot_id };
+	return (await balanceOn(tx, key, doc.doc_date)) === toQty(line.qty);
+}
+
 async function prepareCount({ tx, doc, lines, items }: Prepare) {
 	const seen = new Set<string>();
 	for (const line of lines) {
@@ -58,6 +67,7 @@ async function prepareCount({ tx, doc, lines, items }: Prepare) {
 async function confirmCount({ tx, doc, lines, items, post }: Context): Promise<string | void> {
 	const changed: string[] = [];
 	const filled: string[] = [];
+	const { qty: scale } = await loadFormats(tx);
 	const warehouse_id = doc.warehouse_id!;
 	/** 로트 없이 차감한 수량을 0으로 만든다. 남겨 두면 새로 맞춘 로트에서 다시 차감된다. */
 	const fill = async (item: Item, line: number) => {
@@ -92,6 +102,8 @@ async function confirmCount({ tx, doc, lines, items, post }: Context): Promise<s
 		const now = await balanceOn(tx, { item_id: item.id, warehouse_id, state, lot_id }, doc.doc_date);
 		if (now !== toQty(line.system_qty)) changed.push(`${item.code}${line.lot_no ? ` ${line.lot_no}` : ''} ${fromQty(now)}`);
 		await tx.update(doc_lines).set({ system_qty: fromQty(now), lot_id }).where(eq(doc_lines.id, line.id));
+		// 보이는 수량을 그대로 입력한 줄은 재고도 바꾸지 않는다. 0은 정말 0으로 맞춘다.
+		if (toQty(line.base_qty) !== 0n && roundTo(now, scale) === toQty(line.base_qty) && abs(now - toQty(line.base_qty)) <= halfStep(scale)) continue;
 		await post.add([{ line_id: line.id, item_id: item.id, warehouse_id, state, lot_id, qty: toQty(line.base_qty) - now }]);
 	}
 	return [
@@ -102,10 +114,11 @@ async function confirmCount({ tx, doc, lines, items, post }: Context): Promise<s
 		.join(' ');
 }
 
-export const stock_adjust: Handler = { prepare: prepareCount, confirm: confirmCount };
-export const stock_count: Handler = { prepare: prepareCount, confirm: confirmCount };
+export const stock_adjust: Handler = { untouched: sameAsStock, prepare: prepareCount, confirm: confirmCount };
+export const stock_count: Handler = { untouched: sameAsStock, prepare: prepareCount, confirm: confirmCount };
 
 export const stock_move: Handler = {
+	untouched: sameAsStock,
 	prepare({ lines }) {
 		for (const line of lines) line.stock_state ??= 'ok';
 	},

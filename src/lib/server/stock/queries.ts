@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Reader } from '../db/index.ts';
+import { remains } from '../settings.ts';
 import { LEFT_SQL } from '../docs/queries.ts';
 
 type Rows = Promise<Record<string, unknown>[]>;
@@ -77,5 +78,5 @@ export const listShort = (reader: Reader) =>
 					- coalesce((select sum(greatest(${LEFT_SQL}, 0)) from doc_lines l join docs d on d.id = l.doc_id
 						where l.item_id = i.id and d.kind in ('purchase_order', 'subcontract_order', 'production_order') and d.status in ('draft', 'confirmed') and not d.is_closed), 0))::text as qty
 			from items i where i.is_active and i.safety_stock > 0
-		) x where x.qty::numeric > 0 order by x.item_code
+		) x where ${remains(sql`x.qty::numeric`)} order by x.item_code
 	`) as unknown as Promise<{ item_id: number; item_code: string; item_name: string; spec: string; unit: string; lot_mode: string; procurement: string; qty: string }[]>;

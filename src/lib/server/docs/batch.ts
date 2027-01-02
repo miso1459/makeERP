@@ -1,12 +1,13 @@
 import { eq, inArray } from 'drizzle-orm';
 import { docKind, isAuto, type DocKindId } from '../../doc-kinds.ts';
-import { fromQty, toQty } from '../../qty.ts';
+import { fit } from '../../formats.ts';
+import { fromQty, halfStep, toQty } from '../../qty.ts';
 import { save } from '../crud.ts';
 import { db, type Tx } from '../db/index.ts';
 import { doc_lines, docs, partners } from '../db/schema.ts';
 import { AppError } from '../errors.ts';
 import { Input } from '../input.ts';
-import { loadSettings } from '../settings.ts';
+import { loadFormats, loadSettings } from '../settings.ts';
 import { lockPosting } from '../stock/post.ts';
 import { confirmIn, storeDoc, type Who } from './core.ts';
 import { listSources, SOURCE_LIMIT } from './queries.ts';
@@ -87,6 +88,7 @@ async function one(tx: Tx, who: Who, kind: DocKindId, head: { doc_date: string; 
 		price: false,
 		batch: { lines: lines.map((l) => l.source_line_id) }
 	});
+	const { qty: scale } = await loadFormats(tx);
 	const ready = lines.map((line) => {
 		const source = now.find((s) => s.source_line_id === line.source_line_id);
 		if (!source)
@@ -95,7 +97,7 @@ async function one(tx: Tx, who: Who, kind: DocKindId, head: { doc_date: string; 
 		const [left, draft] = [toQty(source.left_qty), toQty(source.draft_qty)];
 		if (left !== toQty(line.left_qty) || draft !== toQty(line.draft_qty))
 			throw new AppError(`${at}조회한 뒤에 잔량이 바뀌었습니다. 다시 조회하세요.`);
-		if (toQty(line.qty) > left - draft)
+		if (toQty(fit(line.qty, scale)) > left - draft + halfStep(scale))
 			throw new AppError(`${at}처리할 수 있는 수량(${fromQty(left - draft)} ${source.unit})보다 많습니다.`);
 		const { left_qty: _, draft_qty: __, ...rest } = line;
 		return { ...rest, item_id: source.item_id, unit: source.unit };

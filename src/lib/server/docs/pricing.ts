@@ -1,6 +1,8 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { docKind } from '../../doc-kinds.ts';
+import { fit } from '../../formats.ts';
 import { amountOf } from '../../qty.ts';
+import { loadFormats } from '../settings.ts';
 import { audit, auditOf, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, save, updateRow } from '../crud.ts';
 import type { Reader, Tx } from '../db/index.ts';
@@ -12,9 +14,9 @@ import type { Line } from './core.ts';
 
 export type Direction = 'purchase' | 'sale';
 
-/** 그날 유효한 단가: 적용시작일이 그날과 같거나 빠른 이력 가운데 가장 늦은 것 */
+/** 그날 유효한 단가: 적용시작일이 그날과 같거나 빠른 이력 가운데 가장 늦은 것. 시스템설정의 자릿수로 반올림한다. */
 export const priceSql = (partner: unknown, item: unknown, unit: unknown, direction: unknown, date: unknown) => sql<string | null>`(
-	select trim_scale(p.price)::text from prices p
+	select trim_scale(round(p.price, (select price_scale from settings)))::text from prices p
 	where p.partner_id = ${partner} and p.item_id = ${item} and p.unit = ${unit}
 		and p.direction = ${direction} and p.start_date <= ${date}::date
 	order by p.start_date desc limit 1)`;
@@ -45,6 +47,7 @@ const keyOf = (doc: Doc, line: Line, direction: Direction) =>
 export async function applyPrices(tx: Tx, actor: Actor, doc: Doc, lines: Line[]) {
 	const direction = docKind(doc.kind).price!;
 	const seen = new Map<string, string>();
+	const { price: scale } = await loadFormats(tx);
 	for (const line of lines) {
 		if (line.price_kind !== 'final') continue;
 		const key = `${line.item_id}/${line.unit}`;
@@ -53,7 +56,7 @@ export async function applyPrices(tx: Tx, actor: Actor, doc: Doc, lines: Line[])
 			throw new AppError('같은 품목의 진단가가 줄마다 다릅니다. 하나로 맞추거나 가단가로 바꾸세요.');
 		seen.set(key, price);
 		const now = await priceOn(tx, doc.partner_id!, line.item_id, line.unit, direction, doc.doc_date);
-		if (now !== null && Number(now) === Number(price)) continue;
+		if (now !== null && Number(now) === Number(fit(price, scale))) continue;
 		const [old] = await tx
 			.select()
 			.from(prices)
@@ -106,7 +109,7 @@ export const listProvisional = (reader: Reader, direction: Direction) =>
 	reader.execute(sql`
 		select l.id::int as id, l.version, d.no, d.doc_date::text as doc_date, p.code as partner_code, p.name as partner_name,
 			i.code as item_code, i.name as item_name, l.unit, trim_scale(l.qty)::text as qty,
-			trim_scale(l.price)::text as price, trim_scale(l.price)::text as new_price, l.amount::text as amount,
+			trim_scale(l.price)::text as price, trim_scale(l.price)::text as new_price, trim_scale(l.amount)::text as amount,
 			coalesce((select trim_scale(sum(c.qty))::text from doc_lines c join docs cd on cd.id = c.doc_id
 				where c.source_line_id = l.id and cd.status = 'confirmed' and cd.kind in ('receipt', 'subcontract_receipt', 'shipment')), '0') as done_qty,
 			${priceSql(sql`d.partner_id`, sql`l.item_id`, sql`l.unit`, direction, sql`(now() at time zone 'Asia/Seoul')::date`)} as today_price, ${auditOf('l')} as audit
@@ -123,7 +126,7 @@ export async function settleProvisional(actor: Actor, direction: Direction, data
 		const r = {
 			id: input.id('id', '줄'),
 			version: input.int('version', '버전', { max: 2 ** 31 }),
-			price: input.decimal('new_price', '진단가', { scale: 4 })
+			price: input.decimal('new_price', '진단가')
 		};
 		input.done();
 		return r;
@@ -131,6 +134,8 @@ export async function settleProvisional(actor: Actor, direction: Direction, data
 	if (rows.length === 0) throw new AppError('바꿀 줄을 고르세요.');
 	return save(async (tx) => {
 		await lockPosting(tx);
+		const formats = await loadFormats(tx);
+		for (const row of rows) row.price = fit(row.price, formats.price);
 		for (const row of rows) {
 			const [found] = await tx
 				.select({ line: doc_lines, doc: docs, code: items.code })
@@ -162,7 +167,7 @@ export async function settleProvisional(actor: Actor, direction: Direction, data
 					.set({
 						price: row.price,
 						price_kind: 'final',
-						amount: amountOf(l.qty, row.price),
+						amount: amountOf(l.qty, row.price, formats.amount),
 						version: sql`${doc_lines.version} + 1`,
 						modified_by: actor.userId,
 						modified_at: sql`now()`

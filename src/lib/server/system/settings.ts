@@ -1,4 +1,5 @@
 import { AUTO_CONFIRM } from '../../doc-kinds.ts';
+import { FORMAT_LIMITS } from '../../formats.ts';
 import type { Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save, updateRow } from '../crud.ts';
 import { allowed_networks, settings } from '../db/schema.ts';
@@ -16,6 +17,9 @@ export function saveSettings(actor: Actor, data: Record<string, unknown>, where:
 	const mfa_target = input.choice('mfa_target', '2단계 인증', ['none', 'admin', 'all']);
 	const system_external = input.bool('system_external');
 	const allow_server_subnet = input.bool('allow_server_subnet');
+	const qty_scale = input.int('qty_scale', '수량 자릿수', { max: FORMAT_LIMITS.qty });
+	const price_scale = input.int('price_scale', '단가 자릿수', { max: FORMAT_LIMITS.price });
+	const amount_scale = input.int('amount_scale', '금액 자릿수', { max: FORMAT_LIMITS.amount });
 	const given = (data.auto_confirm ?? {}) as Record<string, unknown>;
 	const auto_confirm = Object.fromEntries(AUTO_CONFIRM.map((a) => [a.id, given[a.id] === true]));
 
@@ -46,7 +50,10 @@ export function saveSettings(actor: Actor, data: Record<string, unknown>, where:
 			mfa_target,
 			system_external,
 			allow_server_subnet,
-			auto_confirm
+			auto_confirm,
+			qty_scale,
+			price_scale,
+			amount_scale
 		});
 		const rule = { system_external, allow_server_subnet, networks: networks.map((n) => n.cidr) };
 		if (!systemMenuAllowed(rule, where))

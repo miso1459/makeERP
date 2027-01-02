@@ -24,7 +24,7 @@
 		{ field: 'item_code', header: '품목코드', width: 120 },
 		{ field: 'item_name', header: '품목명', width: 190 },
 		{ field: 'lot_no', header: '로트번호', width: 135 },
-		{ field: 'qty', header: '수량', width: 100, type: 'number' },
+		{ field: 'qty', header: '수량', width: 100, type: 'number', as: 'qty' },
 		{ field: 'unit', header: '단위', width: 75, align: 'center' },
 		{ field: 'no', header: '전표번호', width: 135 },
 		{ field: 'doc_date', header: '전표일', width: 115, type: 'date', align: 'center' },

@@ -5,6 +5,8 @@
 <script lang="ts">
 	import { renderComponent, SvGrid, type GridColumns } from '@svgrid/grid';
 	import { labelOf, type Col } from '#lib/columns.ts';
+	import { fitTyped, showNumber } from '#lib/formats.ts';
+	import { formats } from '#lib/formats.svelte.ts';
 	import { gridText } from '#lib/grid-locale.ts';
 	import AuditCell, { type Audit } from './AuditCell.svelte';
 	import AuditHead from './AuditHead.svelte';
@@ -62,10 +64,7 @@
 			dateStyle: 'short',
 			timeStyle: 'short'
 		}).format(new Date(value));
-	const formatNumber = (value: unknown) => {
-		const [whole, fraction] = String(value ?? '').split('.');
-		return whole.replace(/\B(?=(\d{3})+$)/g, ',') + (fraction ? `.${fraction}` : '');
-	};
+	const scaleOf = (col: Col) => (col.as ? formats()[col.as] : undefined);
 
 	const source = $derived(new Map(rows.map((row) => [String(row[rowKey]), row])));
 	const data = $derived(
@@ -104,7 +103,7 @@
 			cellDataType: col.type === 'number' ? 'number' : 'text',
 			editorType: col.choices ? 'select' : col.type === 'date' ? 'date-native' : 'text',
 			...(col.choices && { editorOptions: col.choices.map((c) => c.label) }),
-			...(col.type === 'number' && { formatter: ({ value }) => formatNumber(value) }),
+			...(col.type === 'number' && { formatter: ({ value }) => showNumber(value, scaleOf(col)) }),
 			...(col.choices?.some((c) => c.tone) && {
 				cell: (ctx) => {
 					const text = String(ctx.getValue() ?? '');
@@ -143,7 +142,9 @@
 			? (col.choices.find((c) => c.label === text)?.value ?? '')
 			: col.type === 'date'
 				? text.slice(0, 10)
-				: text;
+				: col.as
+					? fitTyped(text, scaleOf(col)!)
+					: text;
 		onedit(original(event.row)[rowKey], col.field, value);
 	}
 </script>

@@ -67,9 +67,8 @@ export const purchase_return: Handler = {
 			const source = line.source_line_id ? sources.get(line.source_line_id) : undefined;
 			const lot_id = source ? source.line.lot_id : await findLot(c.tx, item, line.lot_no);
 			await c.tx.update(doc_lines).set({ lot_id }).where(eq(doc_lines.id, line.id));
-			await c.post.add([
-				{ line_id: line.id, item_id: item.id, warehouse_id: c.doc.warehouse_id!, state, lot_id, qty: -toQty(line.base_qty) }
-			]);
+			const move = { line_id: line.id, item_id: item.id, warehouse_id: c.doc.warehouse_id!, state, lot_id };
+			await c.post.add([{ ...move, qty: -(await c.post.whole(move, toQty(line.base_qty))) }]);
 			if (source ? source.doc.kind === 'subcontract_receipt' : item.procurement === 'outsource')
 				await returnFreeParts(c, line, source);
 		}

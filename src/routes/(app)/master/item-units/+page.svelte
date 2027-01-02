@@ -14,6 +14,7 @@
 		item_name: '',
 		unit: '',
 		factor: '',
+		per_base: false,
 		base_unit: '',
 		remark: ''
 	});
@@ -45,9 +46,10 @@
 			/>
 			<Field label="단위" required placeholder="예: BOX" hint="발주나 수주에 쓰는 단위" disabled={locked} bind:value={row.unit} error={form.errors.unit} />
 			<Field label="환산값" type="number" required placeholder="예: 100" disabled={locked} bind:value={row.factor} error={form.errors.factor} />
+			<Field type="switch" label="재고 단위 1을 기준으로" hint="재고 단위가 더 클 때 켭니다. 예: 재고는 BOX로 세고 낱개로도 팔면 1 BOX = 100 EA" disabled={locked} bind:value={row.per_base} />
 			<Field label="재고 단위" disabled value={row.base_unit} />
 			<Field label="비고" disabled={locked} bind:value={row.remark} />
-			{#if row.unit && row.factor && row.base_unit}<p class="rounded-lg bg-field px-3.5 py-2 font-medium">1 {row.unit} = {row.factor} {row.base_unit}</p>{/if}
+			{#if row.unit && row.factor && row.base_unit}<p class="rounded-lg bg-field px-3.5 py-2 font-medium">{row.per_base ? `1 ${row.base_unit} = ${row.factor} ${row.unit}` : `1 ${row.unit} = ${row.factor} ${row.base_unit}`}</p>{/if}
 		</section>
 	{/snippet}
 </MasterScreen>

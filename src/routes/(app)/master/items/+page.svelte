@@ -108,7 +108,7 @@
 			<section class="card flex flex-col gap-3">
 				<h2 class="text-base font-semibold">재고와 검사</h2>
 				<Field type="switch" label="마이너스 재고 허용" disabled={locked} bind:value={item.allow_negative} />
-				<Field label="안전재고" type="number" disabled={locked} bind:value={item.safety_stock} error={form.errors.safety_stock} />
+				<Field label="안전재고" type="number" as="qty" disabled={locked} bind:value={item.safety_stock} error={form.errors.safety_stock} />
 				<Field type="switch" label="수입검사" hint="입고한 뒤 검사합니다." disabled={locked} bind:value={item.inspect_in} />
 				<Field type="switch" label="최종검사" hint="마지막 공정을 마친 뒤 검사합니다." disabled={locked} bind:value={item.inspect_final} />
 				<Field type="switch" label="출하검사" hint="출고하기 전에 검사합니다." disabled={locked} bind:value={item.inspect_ship} />

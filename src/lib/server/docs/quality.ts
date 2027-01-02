@@ -1,11 +1,13 @@
 import { eq, sql, type SQL } from 'drizzle-orm';
 import { auditOf } from '../audit.ts';
-import { toQty } from '../../qty.ts';
+import { abs, min, toQty } from '../../qty.ts';
 import type { Reader } from '../db/index.ts';
 import { doc_lines } from '../db/schema.ts';
 import { AppError } from '../errors.ts';
+import { loadFormats, remains } from '../settings.ts';
 import { findLot, type Handler } from './core.ts';
 import { checkSteps } from './production.ts';
+import { sameAsStock } from './stock.ts';
 
 export type Pending = {
 	source_line_id: number;
@@ -57,11 +59,16 @@ export const listPending = (reader: Reader, only?: SQL, mine = 0) =>
 		from pending q join doc_lines l on l.id = q.line_id join docs d on d.id = l.doc_id join items i on i.id = l.item_id
 		left join partners p on p.id = d.partner_id left join warehouses w on w.id = q.warehouse_id
 		left join lots t on t.id = q.lot_id left join order_steps s on s.id = l.step_id
-		where q.qty > 0 ${only ? sql`and ${only}` : sql``}
+		where case when q.warehouse_id is null then ${remains(sql`q.qty`)} else q.qty > 0 end ${only ? sql`and ${only}` : sql``}
 		order by d.doc_date, d.no, l.seq, t.lot_no
 	`) as unknown as Promise<Pending[]>;
 
 export const inspection: Handler = {
+	async untouched({ tx, line }) {
+		if (!line.source_line_id) return false;
+		const waiting = await listPending(tx, sql`q.line_id = ${line.source_line_id}`);
+		return waiting.some((w) => (w.lot_no ?? '') === (line.lot_no ?? '') && toQty(w.qty) === toQty(line.qty) + toQty(line.bad_qty));
+	},
 	prepare({ lines }) {
 		for (const line of lines) {
 			if (!line.source_line_id) throw new AppError('검사 대기 목록에서 불러오세요.');
@@ -72,12 +79,20 @@ export const inspection: Handler = {
 		}
 	},
 	async confirm({ tx, doc, lines, items, post }) {
+		const { qty: qty_scale } = await loadFormats(tx);
 		for (const line of lines) {
 			const item = items.get(line.item_id)!;
 			const waiting = await listPending(tx, sql`q.line_id = ${line.source_line_id}`, doc.id);
 			const target = waiting.find((w) => (w.lot_no ?? '') === line.lot_no) ?? (line.lot_no ? undefined : waiting[0]);
-			const pass = toQty(line.base_qty);
-			const fail = toQty(line.bad_qty);
+			let pass = toQty(line.base_qty);
+			let fail = toQty(line.bad_qty);
+			// 대기 수량이 입력할 수 있는 자릿수보다 자세하면, 한 자리보다 적은 차이는 모두 검사한 것으로 본다.
+			const step = 10n ** BigInt(6 - qty_scale);
+			const rest = toQty(target?.qty) - pass - fail;
+			if (toQty(target?.qty) % step !== 0n && abs(rest) < min(step, 10000n)) {
+				if (pass >= fail) pass += rest;
+				else fail += rest;
+			}
 			if (!target || pass + fail > toQty(target.qty))
 				throw new AppError(
 					`${line.seq}번 줄 ${item.code}: 검사를 기다리는 수량(${target?.qty ?? 0} ${item.unit})보다 많습니다. 다시 불러오세요.`,
@@ -93,7 +108,7 @@ export const inspection: Handler = {
 				{ ...row, state: target.kind === 'ship' ? 'hold' : 'wait', qty: -(pass + fail) },
 				{ ...row, state: 'ok', qty: pass },
 				{ ...row, state: 'bad', qty: fail }
-			]);
+			], undefined, { exact: target.kind === 'ship' });
 		}
 	},
 	async cancel({ tx, lines }) {
@@ -113,6 +128,7 @@ export const inspection: Handler = {
 };
 
 export const disposal: Handler = {
+	untouched: sameAsStock,
 	prepare({ lines }) {
 		for (const line of lines)
 			if (!line.disposal) throw new AppError(`${line.seq}번 줄: 처리 방법을 고르세요.`, { disposal: '고르세요.' });

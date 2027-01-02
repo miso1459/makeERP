@@ -1,6 +1,7 @@
 import type { Audit } from './components/AuditCell.svelte';
 import { PROCUREMENT, STOCK_STATE, choices, type Choice, type Col } from './columns.ts';
 import { AMOUNT_COLUMNS } from './doc-columns.ts';
+import type { NumberKind } from './formats.ts';
 import { DOC_KINDS } from './doc-kinds.ts';
 
 /** 조회만 하는 화면의 열과 조건. 화면 하나가 모두 그린다. */
@@ -22,7 +23,7 @@ const ITEM: Col[] = [
 	{ field: 'item_name', header: '품목명', width: 190 }
 ];
 const UNIT: Col = { field: 'unit', header: '단위', width: 75, align: 'center' };
-const num = (field: string, header: string, width = 100): Col => ({ field, header, width, type: 'number' });
+const num = (field: string, header: string, width = 100, as: NumberKind = 'qty'): Col => ({ field, header, width, type: 'number', as });
 const day = (field: string, header: string): Col => ({ field, header, width: 115, type: 'date', align: 'center' });
 const KIND = DOC_KINDS.map((k) => ({ value: k.id, label: k.name }));
 /** 수불은 더하기만 하므로 처리한 사람과 시각이 전부다. */
@@ -52,7 +53,7 @@ const openLines = (partner: string, kinds: boolean): View => ({
 		num('done_qty', kinds ? '입고 수량' : '출고 수량', 110),
 		num('left_qty', '잔량'),
 		...(kinds ? [] : [num('ok', '가용 재고', 110)]),
-		num('left_amount', '잔량 금액', 120)
+		num('left_amount', '잔량 금액', 120, 'amount')
 	],
 	search: ['no', 'partner_name', 'item_code', 'item_name'],
 	filters: [{ field: 'alert', label: '납기', choices: shown(DUE_ALERT) }],
@@ -143,7 +144,7 @@ export const VIEWS = {
 			num('bad', '불량'),
 			num('passed', '검사 합격', 110),
 			num('left', '넣을 수 있는 수량', 150),
-			num('percent', '진행률(%)', 110),
+			{ field: 'percent', header: '진행률(%)', width: 110, type: 'number' },
 			num('order_left', '오더 잔량', 110)
 		],
 		search: ['no', 'item_code', 'item_name', 'step_name'],
@@ -174,7 +175,7 @@ export const viewColumns = (id: ViewId, price: boolean): Col[] =>
 	(VIEWS[id] as View).columns.filter((c) => price || !/price|amount/.test(c.field));
 
 export const REQUIREMENT_COLUMNS: Col[] = [
-	num('level', '단계', 75),
+	{ field: 'level', header: '단계', width: 75, type: 'number' },
 	...ITEM,
 	{ field: 'procurement', header: '조달구분', width: 105, align: 'center', choices: PROCUREMENT },
 	UNIT,

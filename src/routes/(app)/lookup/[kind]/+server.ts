@@ -1,5 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import { and, asc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { showNumber } from '#lib/formats.ts';
+import { loadFormats } from '#lib/server/settings.ts';
 import { db } from '#lib/server/db/index.ts';
 import { items, partners, processes } from '#lib/server/db/schema.ts';
 import type { RequestHandler } from './$types';
@@ -71,7 +73,9 @@ export const GET: RequestHandler = async ({ params, url }) => {
 			from lots t left join stock s on s.lot_id = t.id ${warehouse ? sql`and s.warehouse_id = ${warehouse}` : sql``}
 			where t.item_id = ${item} and t.lot_no ilike ${like}
 			group by t.id ${warehouse ? sql`having sum(s.qty) <> 0` : sql``} order by t.made_date desc, t.lot_no desc limit ${LIMIT + 1}
-		`)) as unknown as { id: number; code: string; name: string }[];
+		`)) as unknown as { id: number; code: string; name: string; spec: string; unit: string }[];
+		const { qty } = await loadFormats(db());
+		rows = (rows as { id: number; code: string; name: string; spec: string; unit: string }[]).map((r) => ({ ...r, spec: showNumber(r.spec, qty), unit: showNumber(r.unit, qty) }));
 	} else error(404, '없는 자료입니다.');
 
 	return json({ rows: rows.slice(0, LIMIT), more: rows.length > LIMIT });

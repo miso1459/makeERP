@@ -187,7 +187,8 @@ describe('단위환산', () => {
 		await saveConversion(actor, { unit: 'M', factor: '2', base_unit: 'KG' });
 		const notes: string[] = [];
 		await saveConversion(actor, { unit: 'KG', factor: '0.5', base_unit: 'M' }, notes);
-		expect(notes).toEqual([]);
+		expect(notes.join()).toMatch(/하나만 두세요/);
+		expect(notes.join()).not.toMatch(/맞지 않습니다/);
 		const back = (await listConversions(db())).find((c) => c.base_unit === 'M')!;
 		await saveConversion(actor, { ...back, factor: '3' }, notes);
 		expect(notes.join()).toMatch(/맞지 않습니다: 1 M = 2 KG/);

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { Choice } from '#lib/columns.ts';
+	import { fitTyped, type NumberKind } from '#lib/formats.ts';
+	import { formats } from '#lib/formats.svelte.ts';
 
 	let {
 		label,
@@ -11,7 +13,8 @@
 		blank,
 		error,
 		hint,
-		placeholder = ''
+		placeholder = '',
+		as
 	}: {
 		label: string;
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,6 +28,8 @@
 		error?: string;
 		hint?: string;
 		placeholder?: string;
+		/** 칸을 떠날 때 시스템설정의 자릿수로 반올림한다. */
+		as?: NumberKind;
 	} = $props();
 
 	const id = $props.id();
@@ -80,6 +85,7 @@
 					{placeholder}
 					aria-invalid={!!error}
 					bind:value
+					onchange={() => as && value && (value = fitTyped(String(value), formats()[as]))}
 				/>
 			{/if}
 		{/if}

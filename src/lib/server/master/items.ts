@@ -5,7 +5,9 @@ import { insertRow, lockRow, save, updateRow } from '../crud.ts';
 import type { Reader, Tx } from '../db/index.ts';
 import { bom_lines, doc_lines, item_processes, item_units, items, part_list_lines, part_lists, prices, standard_routings, stock_ledger } from '../db/schema.ts';
 import { fieldError } from '../errors.ts';
+import { fit } from '../../formats.ts';
 import { Input } from '../input.ts';
+import { loadFormats } from '../settings.ts';
 import { lockPosting } from '../stock/post.ts';
 import { removeMaster } from './codes.ts';
 import { loadRefs } from './refs.ts';
@@ -85,14 +87,21 @@ export function readItem(data: unknown) {
 }
 
 export async function insertItem(tx: Tx, actor: Actor, item: ReturnType<typeof readItem>) {
+	await fitItem(tx, item);
 	const standard = item.fields.standard_routing_id;
 	if (standard) await loadRefs(tx, standard_routings, [standard]);
 	return insertRow(tx, actor, items, { code: item.code, ...item.fields });
 }
 
+/** 안전재고를 수량 자릿수로 맞춘다. */
+const fitItem = async (tx: Tx, { fields }: ReturnType<typeof readItem>) => {
+	if (fields.safety_stock) fields.safety_stock = fit(fields.safety_stock, (await loadFormats(tx)).qty);
+};
+
 export function saveItem(actor: Actor, data: Record<string, unknown>, notes: string[] = []) {
 	const item = readItem(data);
 	return save(async (tx) => {
+		if (item.id) await fitItem(tx, item);
 		// 재고를 보고 막는 설정이 있으므로 확정과 차례를 지킨다.
 		await lockPosting(tx);
 		await lockBom(tx);

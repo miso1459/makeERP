@@ -7,6 +7,7 @@
 	import Field from '#lib/components/Field.svelte';
 	import Screen from '#lib/components/Screen.svelte';
 	import { EditForm } from '#lib/form.svelte.ts';
+	import { fit, FORMAT_LIMITS, showNumber } from '#lib/formats.ts';
 	import { AUTO_CONFIRM } from '#lib/doc-kinds.ts';
 	import type { PageProps } from './$types';
 
@@ -15,6 +16,11 @@
 		networks: { id: number | null; name: string; cidr: string; audit: Audit | null }[];
 	};
 	const form = new EditForm<Settings>(untrack(() => data.settings));
+	const SCALES = [
+		{ field: 'qty_scale', label: '수량', kind: 'qty' },
+		{ field: 'price_scale', label: '단가', kind: 'price' },
+		{ field: 'amount_scale', label: '금액', kind: 'amount' }
+	] as const;
 	const locked = $derived(!data.writable);
 	const allOn = $derived(AUTO_CONFIRM.every((a) => form.value.auto_confirm[a.id]));
 
@@ -63,6 +69,24 @@
 			<Field label="지금 접속한 주소" disabled value={data.address} />
 		</section>
 	</div>
+	<section class="card flex flex-col gap-3">
+		<h2 class="text-base font-semibold">숫자 포맷</h2>
+		<p class="note">수량, 단가, 금액의 소수 자릿수입니다. 화면에 보일 때, 입력할 때, 저장할 때와 소요량을 계산한 결과에 적용하고 반올림합니다. BOM과 외주 part list의 소요량, 환산값에는 적용하지 않습니다.</p>
+		<div class="grid gap-x-8 gap-y-3 lg:grid-cols-3">
+			{#each SCALES as { field, label, kind } (field)}
+				<Field
+					{label}
+					type="select"
+					disabled={locked}
+					choices={Array.from({ length: FORMAT_LIMITS[kind] + 1 }, (_, n) => ({ value: String(n), label: n ? `소수점 ${n}자리` : '소수점 없음' }))}
+					hint="예: {showNumber(fit('1234.567891', form.value[field]), form.value[field])}"
+					error={form.errors[field]}
+					bind:value={() => String(form.value[field]), (v) => (form.value[field] = Number(v))}
+				/>
+			{/each}
+		</div>
+		<p class="note">바꿔도 이미 저장한 값은 그대로입니다. 실제 값이 보이는 자릿수보다 자세하면 앞에 ≈를 붙입니다.</p>
+	</section>
 	<section class="flex flex-col gap-2">
 		<div class="flex items-center gap-2">
 			<h2 class="font-semibold">사내 주소</h2>

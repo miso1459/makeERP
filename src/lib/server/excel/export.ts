@@ -5,7 +5,9 @@ import { docKindOf } from '../../doc-kinds.ts';
 import { readPeriod } from '../../period.ts';
 import type { ScreenId } from '../../screens.ts';
 import { VIEWS, viewColumns, type ViewId } from '../../views.ts';
+import type { Formats } from '../../formats.ts';
 import type { Reader } from '../db/index.ts';
+import { loadFormats } from '../settings.ts';
 import { listBom } from '../master/bom.ts';
 import { defectCodes, processCodes } from '../master/codes.ts';
 import { readCompany } from '../master/company.ts';
@@ -47,13 +49,14 @@ const SOURCES: Record<keyof typeof LIST_COLUMNS, (reader: Reader) => Promise<Row
 const canExport = (screen: string): screen is keyof typeof SOURCES => screen in SOURCES;
 
 /** 글자는 항상 문자열 셀로 써서 "="로 시작해도 수식이 되지 않는다. */
-export function cellsOf(columns: readonly Col[], rows: Rows): Row[] {
+export function cellsOf(columns: readonly Col[], rows: Rows, formats: Formats): Row[] {
 	return rows.map((row) =>
 		columns.map((col) => {
 			const value = row[col.field];
 			if (value === null || value === undefined || value === '') return null;
 			if (col.choices) return { type: String, value: labelOf(col.choices, value) };
-			if (col.type === 'number') return { type: Number, value: Number(value) };
+			// 값은 자세한 그대로 쓰고 보이는 자릿수만 서식으로 맞춘다.
+			if (col.type === 'number') return { type: Number, value: Number(value), ...(col.as && { format: `#,##0${formats[col.as] ? `.${'0'.repeat(formats[col.as])}` : ''}` }) };
 			if (col.type === 'datetime')
 				return { type: Date, value: seoul(new Date(value as Date | string)), format: 'yyyy-mm-dd hh:mm' };
 			return { type: String, value: String(value) };
@@ -74,6 +77,8 @@ export const headerRow = (columns: readonly Col[]): Row =>
 
 /** 화면의 목록을 엑셀로 만든다. 단가를 볼 수 없으면 그 열을 조회하지도 쓰지도 않는다. */
 export async function exportScreen(reader: Reader, screen: ScreenId, url: URL, price: boolean): Promise<Buffer | null> {
+	const formats = await loadFormats(reader);
+	const toExcel = (columns: readonly Col[], rows: Rows) => writeList(columns, rows, formats);
 	if (canExport(screen)) return toExcel(LIST_COLUMNS[screen], await SOURCES[screen](reader));
 	const doc = docKindOf(screen);
 	if (doc)
@@ -89,12 +94,12 @@ export async function exportScreen(reader: Reader, screen: ScreenId, url: URL, p
 	return null;
 }
 
-function toExcel(columns: readonly Col[], rows: Rows): Promise<Buffer> {
+function writeList(columns: readonly Col[], rows: Rows, formats: Formats): Promise<Buffer> {
 	return writeXlsxFile(
 		[
 			{
 				sheet: '목록',
-				data: [headerRow(columns), ...cellsOf(columns, rows)],
+				data: [headerRow(columns), ...cellsOf(columns, rows, formats)],
 				columns: columns.map((col) => ({ width: Math.round((col.width ?? 120) / 7) })),
 				stickyRowsCount: 1
 			}

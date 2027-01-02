@@ -6,6 +6,7 @@
 	import Screen from '#lib/components/Screen.svelte';
 	import { CLOSING_SCREENS, closingColumns } from '#lib/doc-columns.ts';
 	import { DOC_KINDS } from '#lib/doc-kinds.ts';
+	import { show as showNumber } from '#lib/formats.svelte.ts';
 	import { EditForm } from '#lib/form.svelte.ts';
 	import type { PageData } from './$types';
 
@@ -20,7 +21,7 @@
 	const sum = (kinds: string[]) => taken.filter((l) => kinds.includes(l.kind)).reduce((t, l) => t + Number(l.amount), 0);
 	const net = $derived(taken.reduce((t, l) => t + Number(l.amount), 0) - Number(data.closing ? data.closing.carry_in : data.carry_in));
 	const carry = $derived(data.screen === 'sub-closing' && net < 0);
-	const won = (value: number) => `${(value || 0).toLocaleString()}원`; // -0을 0으로
+	const won = (value: number) => `${showNumber((value || 0).toFixed(2), 'amount')}원`; // -0을 0으로
 
 	const LINES = $derived.by((): Col[] => [
 		...(data.partner && data.writable ? [{ field: 'checked', header: '넣기', width: 60, align: 'center', type: 'check' } as Col] : []),
@@ -30,16 +31,16 @@
 		{ field: 'item_code', header: '품목코드', width: 120 },
 		{ field: 'item_name', header: '품목명', width: 190 },
 		{ field: 'unit', header: '단위', width: 75, align: 'center' },
-		{ field: 'qty', header: '수량', width: 100, type: 'number' },
-		{ field: 'price', header: '단가', width: 105, type: 'number' },
+		{ field: 'qty', header: '수량', width: 100, type: 'number', as: 'qty' },
+		{ field: 'price', header: '단가', width: 105, type: 'number', as: 'price' },
 		{ field: 'price_kind', header: '단가구분', width: 105, align: 'center', choices: PRICE_KIND },
-		{ field: 'amount', header: '금액', width: 120, type: 'number' }
+		{ field: 'amount', header: '금액', width: 120, type: 'number', as: 'amount' }
 	]);
 	const PARTNERS: Col[] = $derived([
 		{ field: 'code', header: `${info.partner}코드`, width: 110 },
 		{ field: 'name', header: info.partner, width: 180 },
 		{ field: 'line_count', header: '줄 수', width: 80, type: 'number' },
-		{ field: 'amount', header: '금액', width: 120, type: 'number' }
+		{ field: 'amount', header: '금액', width: 120, type: 'number', as: 'amount' }
 	]);
 
 	async function show(query: Record<string, unknown>) {

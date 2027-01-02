@@ -23,7 +23,7 @@
 		{ field: 'code', header: '품목코드', width: 125 },
 		{ field: 'name', header: '품목명', width: 200 },
 		{ field: 'warehouse_name', header: '창고', width: 150 },
-		{ field: 'qty', header: '월말 수량', width: 110, type: 'number' }
+		{ field: 'qty', header: '월말 수량', width: 110, type: 'number', as: 'qty' }
 	];
 	const ROWS: Col[] = [
 		{ field: 'month', header: '마감한 달', width: 110, align: 'center' },
