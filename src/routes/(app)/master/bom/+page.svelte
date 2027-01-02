@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { beforeNavigate, goto } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { ACTIVE, labelOf, PROCUREMENT, SUPPLY, type Col } from '#lib/columns.ts';
 	import Grid from '#lib/components/Grid.svelte';
 	import Lookup, { type Found } from '#lib/components/Lookup.svelte';
@@ -16,6 +16,8 @@
 		(row) => ({ real_qty: withLoss(row.qty, row.loss_pct) })
 	);
 	beforeNavigate((nav) => form.guard(nav));
+	// 메뉴나 뒤로 가기로 왔으면 앞에서 보던 품목의 줄을 남기지 않는다.
+	afterNavigate((nav) => (nav.type === 'link' || nav.type === 'popstate') && form.open(data.lines));
 	let lookup: Lookup;
 
 	const outsource = $derived(data.item?.procurement === 'outsource');

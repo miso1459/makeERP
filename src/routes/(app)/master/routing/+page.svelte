@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { beforeNavigate, goto } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { labelOf, PROCUREMENT, TARGET, type Col } from '#lib/columns.ts';
 	import Grid from '#lib/components/Grid.svelte';
 	import LookupField from '#lib/components/LookupField.svelte';
@@ -11,6 +11,8 @@
 	let { data }: PageProps = $props();
 	const form = new LineForm(untrack(() => data.lines));
 	beforeNavigate((nav) => form.guard(nav));
+	// 메뉴나 뒤로 가기로 왔으면 앞에서 보던 품목의 줄을 남기지 않는다.
+	afterNavigate((nav) => (nav.type === 'link' || nav.type === 'popstate') && form.open(data.lines));
 
 	const columns: Col[] = $derived([
 		STATE_COLUMN,

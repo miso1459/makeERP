@@ -114,7 +114,12 @@
 		query.delete('warehouse');
 		return query;
 	};
-	afterNavigate(async () => {
+	afterNavigate(async (nav) => {
+		// 메뉴나 뒤로 가기로 왔으면 앞에서 보던 전표를 남기지 않는다.
+		if (nav.type === 'link' || nav.type === 'popstate') {
+			show();
+			form.notice = null;
+		}
 		const { fill } = data;
 		if (filled || !fill) return;
 		filled = true;

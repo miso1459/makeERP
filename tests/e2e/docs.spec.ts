@@ -137,6 +137,15 @@ test('공정 실적을 넣으면 차감할 자재를 보여 주고 바로 확정
 	await expect(page.getByText('2.02')).toBeVisible();
 	await toolbar(page, '저장').click();
 	await expect(notice(page)).toContainText('확정했습니다.');
+
+	// 메뉴를 다시 누르면 새 전표이고, 뒤로 가면 저장한 전표다.
+	const rows = page.getByRole('grid', { name: '공정 실적 품목' }).locator('tbody').getByText('포장');
+	await expect(rows).toHaveCount(1);
+	await page.getByRole('link', { name: '공정실적등록', exact: true }).click();
+	await expect(page.getByRole('heading', { name: '새 공정 실적' })).toBeVisible();
+	await expect(rows).toHaveCount(0);
+	await page.goBack();
+	await expect(rows).toHaveCount(1);
 });
 
 test('미입고 발주를 전체선택해 공급처마다 입고한다', async ({ page }) => {
