@@ -24,6 +24,7 @@
 			<input
 				name="code"
 				class="field h-11! text-center text-lg"
+				data-required
 				inputmode="numeric"
 				autocomplete="one-time-code"
 				maxlength="6"

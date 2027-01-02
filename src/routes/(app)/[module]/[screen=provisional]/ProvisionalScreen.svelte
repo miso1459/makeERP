@@ -36,8 +36,8 @@
 		{ field: 'item_code', header: '품목코드', width: 120 },
 		{ field: 'item_name', header: '품목명', width: 190 },
 		{ field: 'unit', header: '단위', width: 75, align: 'center' },
-		{ field: 'qty', header: '수량', width: 95, type: 'number', as: 'qty' },
-		{ field: 'done_qty', header: sale ? '출고 수량' : '입고 수량', width: 110, type: 'number', as: 'qty' },
+		{ field: 'qty', header: '수량', width: 95, type: 'number', as: 'qty', sum: true },
+		{ field: 'done_qty', header: sale ? '출고 수량' : '입고 수량', width: 110, type: 'number', as: 'qty', sum: true },
 		{ field: 'price', header: '가단가', width: 105, type: 'number', as: 'price' },
 		{ field: 'new_price', header: '진단가', width: 115, type: 'number', as: 'price', edit: data.writable, required: true },
 		{ field: 'today_price', header: '오늘 적용 단가', width: 130, type: 'number', as: 'price' }
@@ -69,11 +69,14 @@
 		rows={shown}
 		columns={COLUMNS}
 		rowKey="key"
-		height="calc(100vh - 330px)"
+		height="fill"
 		filter={false}
 		onedit={data.writable ? edit : undefined}
 		oncheck={data.writable ? (keys, field, value) => keys.forEach((key) => form.lines.edit(key, field, value)) : undefined}
 		empty="가단가인 {sale ? '수주' : '발주'}가 없습니다."
-	/>
-	<p class="note">진단가는 원래 {sale ? '수주일' : '발주일'}부터 적용하는 단가 이력이 됩니다. 이미 마감한 전표가 이어져 있으면 바꿀 수 없습니다.</p>
+	>
+		{#snippet note()}
+			진단가는 원래 {sale ? '수주일' : '발주일'}부터 적용하는 단가 이력이 됩니다. 이미 마감한 전표가 이어져 있으면 바꿀 수 없습니다.
+		{/snippet}
+	</Grid>
 </Screen>

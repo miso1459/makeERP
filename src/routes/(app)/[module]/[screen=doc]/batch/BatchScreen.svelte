@@ -160,15 +160,16 @@
 		rows={shown}
 		columns={batchColumns(kind)}
 		rowKey="key"
-		height="calc(100vh - 400px)"
+		height="fill"
 		filter={false}
 		onedit={data.writable ? edit : undefined}
 		oncheck={data.writable ? check : undefined}
 		empty="처리할 내용이 없습니다."
-	/>
-	<p class="note">
-		{rows.length === shown.length ? '' : `${rows.length}건 중 `}{shown.length}건, 고른 줄 {chosen.length}건({partners}곳).
-		{#if data.cut}<b class="text-warn">2,000건까지만 보입니다. {isReturn ? '기간을 좁히세요.' : '먼저 나온 것부터 처리하세요.'}</b>{/if}
-		작성 중은 아직 확정하지 않은 전표에 들어 있는 수량이며, 그만큼 빼고 처리합니다.
-	</p>
+	>
+		{#snippet note()}
+			{rows.length === shown.length ? '' : `${rows.length}건 중 `}{shown.length}건, 고른 줄 {chosen.length}건({partners}곳).
+			{#if data.cut}<b class="text-warn">2,000건까지만 보입니다. {isReturn ? '기간을 좁히세요.' : '먼저 나온 것부터 처리하세요.'}</b>{/if}
+			작성 중은 아직 확정하지 않은 전표에 들어 있는 수량이며, 그만큼 빼고 처리합니다.
+		{/snippet}
+	</Grid>
 </Screen>

@@ -53,12 +53,13 @@
 		rows={shown}
 		columns={viewColumns(data.id, data.price)}
 		paged
-		height="calc(100vh - 330px)"
+		height="fill"
 		selected={selected?.id}
 		onselect={(row) => (selected = row)}
 		empty={view.empty}
-	/>
-	<p class="note">
-		{data.rows.length === shown.length ? '' : `${data.rows.length}건 중 `}{shown.length}건{view.period === 'month' ? `, 합계 ${show(total.toFixed(2), 'amount')}원` : ''}{view.note ? `. ${view.note}` : ''}
-	</p>
+	>
+		{#snippet note()}
+			{data.rows.length === shown.length ? '' : `${data.rows.length}건 중 `}{shown.length}건{view.period === 'month' ? `, 합계 ${show(total.toFixed(2), 'amount')}원` : ''}{view.note ? `. ${view.note}` : ''}
+		{/snippet}
+	</Grid>
 </Screen>

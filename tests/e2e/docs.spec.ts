@@ -56,12 +56,12 @@ test('발주를 확정하고 입고해 재고를 늘린다', async ({ page }) =>
 	await page.goto('/purchase/purchase-orders');
 	await page.getByRole('button', { name: '공급처 *', exact: true }).click();
 	await page.getByRole('dialog', { name: '공급처 찾기' }).getByText('연습 철물').click();
-	await toolbar(page, '행추가').click();
+	await page.getByRole('button', { name: '행추가', exact: true }).click();
 	const items = page.getByRole('dialog', { name: '품목 찾기' });
 	await items.getByText('서랍 레일').click();
 	await items.getByRole('button', { name: /넣기/ }).click();
 	await edit(page, '자재 발주 품목', '수량', '70');
-	await expect(page.getByText('금액 합계 315,000원')).toBeVisible();
+	await expect(page.getByRole('grid', { name: '자재 발주 품목' }).locator('tfoot')).toContainText('315,000');
 	await toolbar(page, '저장').click();
 	await expect(notice(page)).toContainText('저장하고 확정했습니다.');
 	const no = (await notice(page).innerText()).split(' ')[0];
@@ -81,8 +81,9 @@ test('발주를 확정하고 입고해 재고를 늘린다', async ({ page }) =>
 	await expect(popup).toBeHidden();
 	await stamp.click();
 	await expect(popup).toBeVisible();
-	await page.mouse.move(800, 300);
-	await page.mouse.wheel(0, -400);
+	// 화면은 세로로 넘치지 않으니 그리드를 가로로 밀어 단추를 옮긴다.
+	await grid.hover();
+	await page.mouse.wheel(400, 0);
 	await expect(popup).toBeHidden();
 	// 복사한 줄은 아직 저장하지 않아 정보가 없다.
 	await toolbar(page, '복사').click();
@@ -130,14 +131,14 @@ test('발주 줄의 단위를 바꾸면 그 단위의 단가를 찾는다', asyn
 	await page.goto('/purchase/purchase-orders');
 	await page.getByRole('button', { name: '공급처 *', exact: true }).click();
 	await page.getByRole('dialog', { name: '공급처 찾기' }).getByText('연습 철물').click();
-	await toolbar(page, '행추가').click();
+	await page.getByRole('button', { name: '행추가', exact: true }).click();
 	const items = page.getByRole('dialog', { name: '품목 찾기' });
 	await items.getByText('높이조절 발').click();
 	await items.getByRole('button', { name: /넣기/ }).click();
 	await edit(page, '자재 발주 품목', '수량', '3');
 	await edit(page, '자재 발주 품목', '단가', '999');
 	await edit(page, '자재 발주 품목', '단위', 'BOX');
-	await expect(page.getByText('금액 합계 75,000원')).toBeVisible();
+	await expect(page.getByRole('grid', { name: '자재 발주 품목' }).locator('tfoot')).toContainText('75,000');
 	await edit(page, '자재 발주 품목', '단위', 'DOZEN');
 	await expect(notice(page)).toContainText('DOZEN 단가가 없습니다');
 	await edit(page, '자재 발주 품목', '단위', 'XX');

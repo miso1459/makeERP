@@ -34,13 +34,13 @@
 		{ field: 'qty', header: '수량', width: 100, type: 'number', as: 'qty' },
 		{ field: 'price', header: '단가', width: 105, type: 'number', as: 'price' },
 		{ field: 'price_kind', header: '단가구분', width: 105, align: 'center', choices: PRICE_KIND },
-		{ field: 'amount', header: '금액', width: 120, type: 'number', as: 'amount' }
+		{ field: 'amount', header: '금액', width: 120, type: 'number', as: 'amount', sum: true }
 	]);
 	const PARTNERS: Col[] = $derived([
 		{ field: 'code', header: `${info.partner}코드`, width: 110 },
 		{ field: 'name', header: info.partner, width: 180 },
 		{ field: 'line_count', header: '줄 수', width: 80, type: 'number' },
-		{ field: 'amount', header: '금액', width: 120, type: 'number', as: 'amount' }
+		{ field: 'amount', header: '금액', width: 120, type: 'number', as: 'amount', sum: true }
 	]);
 
 	async function show(query: Record<string, unknown>) {
@@ -129,7 +129,8 @@
 				<label class="ml-auto flex items-center gap-2">비고<input class="field w-60!" disabled={!data.writable} bind:value={form.value.remark} /></label>
 			{:else if data.closing!.remark}<span class="note">{data.closing!.remark}</span>{/if}
 		</section>
-		<Grid label="마감 내용" audit {rows} columns={LINES} height={320} filter={false} oncheck={data.partner && data.writable ? check : undefined} />
-		{#if data.partner}<p class="note">체크를 뺀 줄은 다음 마감에 다시 나옵니다. 가단가인 줄은 진단가로 바꾼 뒤 넣을 수 있습니다.</p>{/if}
+		<Grid label="마감 내용" audit {rows} columns={LINES} counted={(r) => r.checked !== false} height="fill" filter={false} oncheck={data.partner && data.writable ? check : undefined}>
+			{#snippet note()}{#if data.partner}체크를 뺀 줄은 다음 마감에 다시 나옵니다. 가단가인 줄은 진단가로 바꾼 뒤 넣을 수 있습니다.{/if}{/snippet}
+		</Grid>
 	{/if}
 </Screen>

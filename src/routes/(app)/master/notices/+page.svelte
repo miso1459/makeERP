@@ -26,7 +26,7 @@
 			<section class="card flex flex-col gap-3">
 				<label class="flex flex-col gap-1.5 font-medium">
 					<span class="text-required">제목 *</span>
-					<input class="field" maxlength="100" disabled={locked} aria-invalid={!!form.errors.title} bind:value={form.value.title} />
+					<input class="field" data-required aria-required="true" maxlength="100" disabled={locked} aria-invalid={!!form.errors.title} bind:value={form.value.title} />
 					{#if form.errors.title}<span class="text-xs text-bad">{form.errors.title}</span>{/if}
 				</label>
 				<label class="flex flex-col gap-1.5 font-medium">

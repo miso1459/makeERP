@@ -11,6 +11,7 @@
 	import Lookup, { type Found } from '#lib/components/Lookup.svelte';
 	import LookupField from '#lib/components/LookupField.svelte';
 	import PeriodBar from '#lib/components/PeriodBar.svelte';
+	import RowActions from '#lib/components/RowActions.svelte';
 	import Screen from '#lib/components/Screen.svelte';
 	import SearchBar from '#lib/components/SearchBar.svelte';
 	import SourcePicker from '#lib/components/SourcePicker.svelte';
@@ -95,14 +96,6 @@
 		subcontract_receipt: '로트번호를 비우면 품목 설정대로 자동으로 만듭니다.',
 		sales_return: '출고를 불러오면 나간 로트로 되돌립니다.'
 	};
-	const sum = (field: string) => {
-		try {
-			return showNumber(fromQty(lines.rows.reduce((total, r) => total + toQty(r[field]), 0n)), 'amount');
-		} catch {
-			return '';
-		}
-	};
-
 	const leave = () => !dirty || confirm('저장하지 않은 내용이 있습니다. 버리고 계속할까요?');
 	beforeNavigate((nav) => {
 		if (!nav.willUnload && !leave()) nav.cancel();
@@ -328,8 +321,8 @@
 		{ field: 'item_name', header: '자재명', width: 190 },
 		{ field: 'unit', header: '단위', width: 75, align: 'center' },
 		{ field: 'unit_qty', header: '단위당 소요량', width: 125, type: 'number' },
-		{ field: 'need_qty', header: '필요 수량', width: 110, type: 'number', as: 'qty' },
-		{ field: 'done_qty', header: kind === 'production_order' ? '차감 수량' : '보낸 수량', width: 110, type: 'number', as: 'qty' },
+		{ field: 'need_qty', header: '필요 수량', width: 110, type: 'number', as: 'qty', sum: true },
+		{ field: 'done_qty', header: kind === 'production_order' ? '차감 수량' : '보낸 수량', width: 110, type: 'number', as: 'qty', sum: true },
 		...(data.access.price && kind === 'subcontract_order' ? [{ field: 'price', header: '유상 단가', width: 110, type: 'number', as: 'price' } as Col] : [])
 	]);
 	/** 공정과 자재는 전표를 확정할 때 프로그램이 만들고 고치지 않는다. */
@@ -345,7 +338,11 @@
 		{ field: 'bad', header: '불량', width: 95, type: 'number', as: 'qty' },
 		{ field: 'left', header: '남은 수량', width: 110, type: 'number', as: 'qty' }
 	];
+	/** 낮은 화면에서는 전표 목록을 줄여 페이지가 넘치지 않게 한다. */
+	let viewport = $state(900);
 </script>
+
+<svelte:window bind:innerHeight={viewport} />
 
 <Screen
 	id={page.params.screen as ScreenId}
@@ -356,9 +353,7 @@
 	save={open && dirty && lines.rows.length > 0 && save}
 	remove={open && head && remove}
 	copy={data.access.scope === 'write' && head && copy}
-	addRow={open && filter !== undefined && addRow}
-	removeRow={open && lines.selected && (() => lines.remove())}
-	copyRow={open && filter !== undefined && selected && !selected.source_line_id && kind !== 'production_order' && lines.copy}
+	rowsOnGrid
 	cancel={dirty &&
 		(() => {
 			form.reset();
@@ -406,9 +401,10 @@
 		audit
 		rows={shown}
 		columns={docListColumns(kind, data.access.price)}
-		height={230}
+		height={viewport < 850 ? 170 : 230}
 		filter={false}
 		selected={form.value.id}
+		counted={(row) => row.status !== 'canceled'}
 		onselect={(row) => row.id !== form.value.id && move(row.id as number)}
 		empty="이 기간의 {def.name} 전표가 없습니다. 신규를 눌러 등록하세요."
 	/>
@@ -459,7 +455,7 @@
 	<div class="flex flex-wrap items-center gap-2">
 		<h2 class="font-semibold">품목</h2>
 		<span class="note">
-			{#if lines.rows.length > 0}{lines.rows.length}줄{#if def.price && data.access.price}, 금액 합계 {sum('amount')}원{/if}{/if}
+			{#if lines.rows.length > 0}{lines.rows.length}줄{/if}
 			{#if open && LOT_HINT[kind]}{LOT_HINT[kind]}{/if}
 		</span>
 		<div class="ml-auto flex gap-1.5">
@@ -469,6 +465,13 @@
 			{#if sourceName}
 				<button type="button" class="btn" disabled={!open || form.busy} onclick={loadSources}><Download size={15} />{sourceName}</button>
 			{/if}
+			<RowActions
+				busy={form.busy}
+				addRow={open && filter !== undefined && addRow}
+				removeRow={open && lines.targets.length && (() => lines.remove())}
+				revertRow={open && lines.revertible && lines.revert}
+				copyRow={open && filter !== undefined && kind !== 'production_order' && lines.targets.some((r) => !r.source_line_id) && lines.copy}
+			/>
 		</div>
 	</div>
 	<Grid
@@ -477,11 +480,12 @@
 		rows={lines.rows}
 		{columns}
 		rowKey="key"
-		height={kind === 'production_result' ? 170 : 270}
+		height={kind === 'production_result' && parts.length > 0 && selected ? 170 : data.detail?.parts.length ? 270 : 'fill'}
 		filter={false}
 		selected={lines.selected}
 		onselect={(row) => (lines.selected = String(row.key))}
 		onedit={open ? edit : undefined}
+		onrows={(keys) => (lines.picked = keys as string[])}
 		empty={open ? `품목이 없습니다. ${sourceName ?? ''}${sourceName && filter !== undefined ? '나 ' : ''}${filter !== undefined ? '행추가' : ''}를 누르세요.` : '품목이 없습니다.'}
 	/>
 
@@ -524,7 +528,7 @@
 		{#if data.detail.steps.length > 0}
 			<Grid label="공정" audit rows={data.detail.steps.map(made)} columns={STEPS} height={150} filter={false} />
 		{/if}
-		<Grid label={kind === 'production_order' ? '자재' : '사급대상'} audit rows={data.detail.parts.map(made)} columns={PARTS} height={220} filter={false} />
+		<Grid label={kind === 'production_order' ? '자재' : '사급대상'} audit rows={data.detail.parts.map(made)} columns={PARTS} height="fill" filter={false} />
 	{/if}
 </Screen>
 {#if filter !== undefined}

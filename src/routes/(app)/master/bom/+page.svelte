@@ -94,8 +94,9 @@
 	query={data.item && (() => form.query(() => data.lines))}
 	save={open && form.lines.dirty && save}
 	addRow={open && (() => lookup.open())}
-	removeRow={open && form.lines.selected && (() => form.lines.remove())}
-	copyRow={open && form.lines.selected && form.lines.copy}
+	removeRow={open && form.lines.targets.length && (() => form.lines.remove())}
+	revertRow={open && form.lines.revertible && form.lines.revert}
+	copyRow={open && form.lines.targets.length && form.lines.copy}
 	cancel={form.lines.dirty && (() => form.lines.reset())}
 >
 	{#snippet extra()}<a class="btn" href="/master/bom/export" download>Excel</a>{/snippet}
@@ -123,7 +124,7 @@
 		{/if}
 	</div>
 	{#if data.item}
-		<div class="grid gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
+		<div class="grid flex-1 gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
 			<BomTree tree={data.tree} current={data.item.id} onpick={(id) => move(id, data.root!.id)}>
 				실소요량입니다. 생산이나 외주 품목을 누르면 그 아래 부품을 고칠 수 있습니다.
 			</BomTree>
@@ -144,11 +145,12 @@
 					rows={form.lines.rows}
 					{columns}
 					rowKey="key"
-					height={460}
+					height="fill"
 					filter={false}
 					selected={form.lines.selected}
 					onselect={(row) => (form.lines.selected = String(row.key))}
 					onedit={open ? form.lines.edit : undefined}
+						onrows={(keys) => (form.lines.picked = keys as string[])}
 					empty="부품이 없습니다. 행추가를 눌러 등록하세요."
 				/>
 			</section>

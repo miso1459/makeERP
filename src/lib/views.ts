@@ -24,6 +24,8 @@ const ITEM: Col[] = [
 ];
 const UNIT: Col = { field: 'unit', header: '단위', width: 75, align: 'center' };
 const num = (field: string, header: string, width = 100, as: NumberKind = 'qty'): Col => ({ field, header, width, type: 'number', as });
+/** 하단에 합계를 보이는 숫자 열 */
+const total = (...args: Parameters<typeof num>): Col => ({ ...num(...args), sum: true });
 const day = (field: string, header: string): Col => ({ field, header, width: 115, type: 'date', align: 'center' });
 const KIND = DOC_KINDS.map((k) => ({ value: k.id, label: k.name }));
 /** 수불은 더하기만 하므로 처리한 사람과 시각이 전부다. */
@@ -31,7 +33,7 @@ const appended = (r: Record<string, unknown>): Audit => {
 	const [name, at] = [r.created_by as string | null, r.created_at as string];
 	return { created_name: name, created_at: at, modified_name: name, modified_at: at };
 };
-const STATES = [num('ok', '가용'), num('wait', '검사대기'), num('bad', '불량'), num('hold', '출하대기')];
+const STATES = [total('ok', '가용'), total('wait', '검사대기'), total('bad', '불량'), total('hold', '출하대기')];
 
 const STOCK_ALERT = choices({ minus: ['마이너스', 'bad'], short: ['안전재고 부족', 'warn'], ok: '' });
 const LOT_ALERT = choices({ expired: ['기한 지남', 'bad'], soon: ['30일 이내', 'warn'], none: ['미지정', 'bad'], ok: '' });
@@ -49,11 +51,11 @@ const openLines = (partner: string, kinds: boolean): View => ({
 		{ field: 'partner_name', header: partner, width: 160 },
 		...ITEM,
 		UNIT,
-		num('qty', kinds ? '발주 수량' : '수주 수량', 110),
-		num('done_qty', kinds ? '입고 수량' : '출고 수량', 110),
-		num('left_qty', '잔량'),
+		total('qty', kinds ? '발주 수량' : '수주 수량', 110),
+		total('done_qty', kinds ? '입고 수량' : '출고 수량', 110),
+		total('left_qty', '잔량'),
 		...(kinds ? [] : [num('ok', '가용 재고', 110)]),
-		num('left_amount', '잔량 금액', 120, 'amount')
+		total('left_amount', '잔량 금액', 120, 'amount')
 	],
 	search: ['no', 'partner_name', 'item_code', 'item_name'],
 	filters: [{ field: 'alert', label: '납기', choices: shown(DUE_ALERT) }],
@@ -69,7 +71,7 @@ export const VIEWS = {
 			{ field: 'warehouse_name', header: '창고', width: 140 },
 			UNIT,
 			...STATES,
-			num('total', '합계'),
+			total('total', '합계'),
 			num('safety_stock', '안전재고', 105),
 			{ field: 'alert', header: '알림', width: 130, align: 'center', choices: STOCK_ALERT }
 		],
@@ -87,7 +89,7 @@ export const VIEWS = {
 			{ field: 'warehouse_name', header: '창고', width: 130 },
 			{ field: 'state', header: '상태', width: 95, align: 'center', choices: STOCK_STATE },
 			{ field: 'lot_no', header: '로트번호', width: 125 },
-			num('qty', '증감'),
+			total('qty', '증감'),
 			UNIT,
 			{ field: 'note', header: '구분', width: 90, align: 'center', choices: choices({ reverse: ['취소', 'bad'], offset: ['상계', 'info'] }) },
 			{ field: 'partner_name', header: '거래처', width: 140 },
@@ -124,7 +126,7 @@ export const VIEWS = {
 			{ field: 'spec', header: '규격', width: 120 },
 			UNIT,
 			...STATES.slice(0, 3),
-			num('total', '합계')
+			total('total', '합계')
 		],
 		search: ['partner_name', 'item_code', 'item_name'],
 		note: '무상으로 보낸 자재 가운데 아직 가공품으로 들어오지 않은 수량입니다.',
@@ -179,7 +181,7 @@ export const REQUIREMENT_COLUMNS: Col[] = [
 	...ITEM,
 	{ field: 'procurement', header: '조달구분', width: 105, align: 'center', choices: PROCUREMENT },
 	UNIT,
-	num('need', '필요량', 110),
+	total('need', '필요량', 110),
 	num('ok', '가용 재고', 110),
 	num('incoming', '미입고', 110),
 	num('short', '부족량', 110)

@@ -12,6 +12,8 @@
 
 <script lang="ts">
 	import { Search, X } from '@lucide/svelte';
+	import type { Col } from '#lib/columns.ts';
+	import Grid from './Grid.svelte';
 
 	let {
 		kind,
@@ -39,7 +41,21 @@
 	let timer: ReturnType<typeof setTimeout>;
 	let turn = 0;
 
+	const columns = $derived<Col[]>([
+		{ field: 'checked', header: '선택', width: 60, align: 'center', type: 'check' },
+		...['code', 'name', 'spec', 'unit'].map((field, i) => ({ field, header: headers[i], width: [140, 230, 150, 80][i] }))
+	]);
+	const marked = $derived(new Set(chosen.map((c) => c.id)));
+	/** 검색어를 바꿔도 앞에서 체크한 것은 남는다. */
+	function check(ids: unknown[], on: boolean) {
+		const set = new Set(ids);
+		const kept = chosen.filter((c) => !set.has(c.id));
+		chosen = on ? [...kept, ...rows.filter((r) => set.has(r.id)).map((r) => chosen.find((c) => c.id === r.id) ?? r)] : kept;
+	}
+	let opened = $state(false);
+
 	export function open() {
+		opened = true;
 		keyword = '';
 		chosen = [];
 		rows = [];
@@ -64,13 +80,6 @@
 		clearTimeout(timer);
 		timer = setTimeout(find, 200);
 	}
-	function pick(row: Found) {
-		if (multiple)
-			chosen = chosen.some((c) => c.id === row.id)
-				? chosen.filter((c) => c.id !== row.id)
-				: [...chosen, row];
-		else finish([row]);
-	}
 	function finish(list: Found[]) {
 		dialog.close();
 		onpick(list);
@@ -80,6 +89,7 @@
 <dialog
 	bind:this={dialog}
 	aria-label={title}
+	onclose={() => (opened = false)}
 	class="m-auto w-[min(760px,92vw)] rounded-[14px] border border-line bg-bg p-4 text-fg backdrop:bg-black/40"
 >
 	<div class="flex flex-col gap-3">
@@ -91,6 +101,20 @@
 			<Search size={16} class="absolute top-2 left-3 text-muted" />
 			<input class="field pl-9!" aria-label="코드나 이름" placeholder="코드나 이름으로 찾기" bind:value={keyword} oninput={typed} />
 		</label>
+		{#if multiple}
+			{#if opened}
+				<Grid
+					label={title}
+					rows={rows.map((r) => ({ ...r, checked: marked.has(r.id) }))}
+					{columns}
+					height={320}
+					filter={false}
+					onselect={(row) => check([row.id], !row.checked)}
+					oncheck={(ids, _, on) => check(ids, on)}
+					empty={failed ? '목록을 읽지 못했습니다.' : '찾은 자료가 없습니다.'}
+				/>
+			{/if}
+		{:else}
 		<div class="h-80 overflow-y-auto rounded-lg border border-line">
 			<table class="w-full border-separate border-spacing-0">
 				<thead class="sticky top-0 bg-panel text-left text-muted">
@@ -98,12 +122,8 @@
 				</thead>
 				<tbody>
 					{#each rows as row (row.id)}
-						{const on = $derived(chosen.some((c) => c.id === row.id))}
-						<tr
-							class={['h-8 cursor-pointer *:border-t *:border-line *:px-3 hover:bg-panel', on && 'bg-selected font-semibold']}
-							onclick={() => pick(row)}
-						>
-							<td><button type="button" aria-pressed={multiple ? on : undefined}>{row.code}</button></td>
+						<tr class="h-8 cursor-pointer *:border-t *:border-line *:px-3 hover:bg-panel" onclick={() => finish([row])}>
+							<td><button type="button">{row.code}</button></td>
 							<td>{row.name}</td>
 							<td>{row.spec ?? ''}</td>
 							<td>{row.unit ?? ''}</td>
@@ -114,6 +134,7 @@
 				</tbody>
 			</table>
 		</div>
+		{/if}
 		<div class="flex items-center gap-2">
 			{#if more}<p class="note">앞의 100건만 보입니다. 더 자세히 찾으세요.</p>{/if}
 			{#if multiple}
