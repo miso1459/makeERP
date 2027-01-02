@@ -1,9 +1,10 @@
-import { asc, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { fromQty, timesUnit, toQty } from '../../qty.ts';
 import { today } from '../input.ts';
 import type { Reader, Tx } from '../db/index.ts';
-import { doc_lines, docs, item_processes, lots, order_parts, order_steps, processes } from '../db/schema.ts';
+import { doc_lines, docs, lots, order_parts, order_steps } from '../db/schema.ts';
 import { AppError } from '../errors.ts';
+import { lockBom, routingsOf, stepOf } from '../master/routing.ts';
 import type { Context, Handler, Line } from './core.ts';
 import { needSource, receive } from './purchase.ts';
 
@@ -16,31 +17,28 @@ export const production_order: Handler = {
 		const source = line.source_line_id ? sources.get(line.source_line_id) : undefined;
 		if (source && source.doc.kind !== 'sales_order') throw new AppError('수주만 연결할 수 있습니다.');
 	},
-	/** 오늘 유효한 BOM과 공정을 저장한다. 그 뒤에 기준정보를 고쳐도 바뀌지 않는다. */
+	/** 오늘 유효한 BOM과, 품목별공정이나 표준공정을 저장한다. 그 뒤에 기준정보를 고쳐도 바뀌지 않는다. */
 	async confirm({ tx, lines: [line], items }) {
 		const item = items.get(line.item_id)!;
+		await lockBom(tx);
 		const bom = (await tx.execute(sql`
-			select b.child_id::int as item_id, b.item_process_id::int as process, (b.qty * (1 + b.loss_rate))::text as unit_qty, i.code
+			select b.child_id::int as item_id, b.process_id::int as process_id, b.process_nth, (b.qty * (1 + b.loss_rate))::text as unit_qty, i.code
 			from bom_lines b join items i on i.id = b.child_id
 			where b.parent_id = ${item.id} and b.is_active and daterange(b.start_date, b.end_date, '[]') @> ${today()}::date
-		`)) as unknown as { item_id: number; process: number | null; unit_qty: string; code: string }[];
+		`)) as unknown as { item_id: number; process_id: number | null; process_nth: number | null; unit_qty: string; code: string }[];
 		if (bom.length === 0) throw new AppError(`${item.code}: 오늘 쓰는 BOM이 없습니다. BOM등록에서 부품을 넣으세요.`);
-		const routing = await tx
-			.select({ id: item_processes.id, seq: item_processes.seq, process_id: processes.id, name: processes.name, inspect: item_processes.inspect })
-			.from(item_processes)
-			.innerJoin(processes, eq(processes.id, item_processes.process_id))
-			.where(eq(item_processes.item_id, item.id))
-			.orderBy(asc(item_processes.seq));
+		const { steps: routing } = (await routingsOf(tx, [item.id])).get(item.id)!;
 		const byProcess = item.issue_method === 'by_process' && routing.length > 0;
-		const missing = bom.filter((b) => byProcess && !routing.some((r) => r.id === b.process));
+		// 공정을 모두 지웠는데 사용 공정을 정한 부품이 남아 있으면, 모두 한 공정에서 차감하지 않고 알린다.
+		const missing = bom.filter((b) => item.issue_method === 'by_process' && (byProcess || b.process_id) && stepOf(routing, b) < 0);
 		if (missing.length)
-			throw new AppError(`BOM에 사용 공정이 없는 부품이 있습니다: ${missing.map((m) => m.code).join(', ')}`);
+			throw new AppError(`BOM에 사용 공정이 없는 부품이 있습니다: ${missing.map((m) => m.code).join(', ')}. BOM등록에서 사용 공정을 다시 정하세요.`);
 		const steps = await tx
 			.insert(order_steps)
 			.values(
-				(routing.length ? routing : [{ id: 0, seq: 10, process_id: null, name: '생성공정', inspect: false }]).map(
-					({ id: _, ...step }) => ({ ...step, line_id: line.id })
-				)
+				routing.length
+					? routing.map((s) => ({ line_id: line.id, seq: s.seq, process_id: s.process_id, name: s.process_name, inspect: s.inspect }))
+					: [{ line_id: line.id, seq: 10, process_id: null, name: '생성공정', inspect: false }]
 			)
 			.returning();
 		const fixed = item.issue_method === 'first' ? steps[0] : steps.at(-1)!;
@@ -49,7 +47,7 @@ export const production_order: Handler = {
 				line_id: line.id,
 				item_id: b.item_id,
 				unit_qty: b.unit_qty,
-				step_id: byProcess ? steps[routing.findIndex((r) => r.id === b.process)].id : fixed.id
+				step_id: byProcess ? steps[stepOf(routing, b)].id : fixed.id
 			}))
 		);
 	}

@@ -1,19 +1,21 @@
 import { and, asc, eq, isNotNull, or, sql } from 'drizzle-orm';
 import { CATEGORY, ISSUE_METHOD, LOT_DATE, LOT_MODE, PROCUREMENT, values } from '../../columns.ts';
 import { auditOf, type Actor } from '../audit.ts';
-import { deleteRow, insertRow, lockRow, save, updateRow } from '../crud.ts';
+import { insertRow, lockRow, save, updateRow } from '../crud.ts';
 import type { Reader, Tx } from '../db/index.ts';
-import { bom_lines, doc_lines, item_processes, item_units, items, part_list_lines, part_lists, prices, stock_ledger } from '../db/schema.ts';
-import { AppError, fieldError } from '../errors.ts';
+import { bom_lines, doc_lines, item_processes, item_units, items, part_list_lines, part_lists, prices, standard_routings, stock_ledger } from '../db/schema.ts';
+import { fieldError } from '../errors.ts';
 import { Input } from '../input.ts';
 import { lockPosting } from '../stock/post.ts';
 import { removeMaster } from './codes.ts';
+import { loadRefs } from './refs.ts';
+import { lockBom, withBomSteps } from './routing.ts';
 
 /** 끝의 0을 뺀 소수: 4.040000 → 4.04 */
 export const plain = (column: unknown) => sql<string | null>`trim_scale(${column})::text`;
 
-export async function listItems(reader: Reader) {
-	const rows = await reader
+export function listItems(reader: Reader) {
+	return reader
 		.select({
 			id: items.id,
 			version: items.version,
@@ -33,25 +35,17 @@ export async function listItems(reader: Reader) {
 			lot_use_seq: items.lot_use_seq,
 			shelf_days: items.shelf_days,
 			safety_stock: plain(items.safety_stock),
+			standard_routing_id: items.standard_routing_id,
+			standard_routing_name: standard_routings.name,
+			/** 품목별공정이 있으면 표준공정을 쓰지 않는다. */
+			has_routing: sql<boolean>`exists (select 1 from item_processes p where p.item_id = "items"."id")`,
 			is_active: items.is_active,
 			remark: items.remark,
 			audit: auditOf('items')
 		})
 		.from(items)
+		.leftJoin(standard_routings, eq(standard_routings.id, items.standard_routing_id))
 		.orderBy(asc(items.code));
-	const units = await reader
-		.select({
-			id: item_units.id,
-			version: item_units.version,
-			item_id: item_units.item_id,
-			unit: item_units.unit,
-			factor: plain(item_units.factor),
-			audit: auditOf('item_units')
-		})
-		.from(item_units)
-		.orderBy(asc(item_units.unit));
-	const unitsOf = Map.groupBy(units, (u) => u.item_id);
-	return rows.map((item) => ({ ...item, units: unitsOf.get(item.id) ?? [] }));
 }
 
 export function readItem(data: unknown) {
@@ -80,63 +74,30 @@ export function readItem(data: unknown) {
 		lot_use_seq: auto ? input.bool('lot_use_seq') : null,
 		shelf_days: input.optionalInt('shelf_days', '유효일수', { min: 1, max: 36500 }),
 		safety_stock: input.optionalDecimal('safety_stock', '안전재고'),
+		standard_routing_id: input.optionalId('standard_routing_id', '표준공정'),
 		is_active: input.bool('is_active'),
 		remark: input.text('remark', '비고')
 	};
+	if (procurement === 'buy' && fields.standard_routing_id) input.fail('standard_routing_id', '구매 품목에는 표준공정을 고를 수 없습니다.');
 	const version = id ? input.int('version', '버전') : undefined;
 	input.done();
 	return { id, version, code, fields };
 }
 
-export function readUnit(data: unknown, itemUnit?: string) {
-	const input = new Input(data);
-	const line = {
-		id: input.optionalId('id', '단위환산'),
-		unit: input.text('unit', '단위', { required: true, max: 20 }),
-		factor: input.decimal('factor', '환산값', { positive: true })
-	};
-	if (itemUnit && line.unit === itemUnit)
-		input.fail('unit', '재고 단위와 같은 단위는 환산값을 등록할 수 없습니다.');
-	input.done();
-	return line;
-}
-
 export async function insertItem(tx: Tx, actor: Actor, item: ReturnType<typeof readItem>) {
+	const standard = item.fields.standard_routing_id;
+	if (standard) await loadRefs(tx, standard_routings, [standard]);
 	return insertRow(tx, actor, items, { code: item.code, ...item.fields });
 }
 
-export function saveItem(actor: Actor, data: Record<string, unknown>) {
+export function saveItem(actor: Actor, data: Record<string, unknown>, notes: string[] = []) {
 	const item = readItem(data);
-	const units = (Array.isArray(data.units) ? data.units : []).map((u) =>
-		readUnit(u, item.fields.unit)
-	);
 	return save(async (tx) => {
 		// 재고를 보고 막는 설정이 있으므로 확정과 차례를 지킨다.
 		await lockPosting(tx);
-		const id = item.id
-			? (await updateItem(tx, actor, item.id, item.version!, item.fields)).id
-			: (await insertItem(tx, actor, item)).id;
-		const old = await tx.select().from(item_units).where(eq(item_units.item_id, id)).for('update');
-		for (const row of old)
-			if (!units.some((u) => u.id === row.id)) {
-				await assertUnitFree(tx, id, row.unit);
-				await deleteRow(tx, actor, item_units, row);
-			}
-		for (const { id: unitId, unit, factor } of units) {
-			const before = old.find((o) => o.id === unitId);
-			if (!before) await insertRow(tx, actor, item_units, { item_id: id, unit, factor });
-			else if (before.unit !== unit || Number(before.factor) !== Number(factor)) {
-				if (before.unit !== unit) await assertUnitFree(tx, id, before.unit);
-				await updateRow(tx, actor, item_units, before, { unit, factor });
-			}
-		}
-		return id;
+		await lockBom(tx);
+		return (item.id ? await updateItem(tx, actor, item.id, item.version!, item.fields, notes) : await insertItem(tx, actor, item)).id;
 	});
-}
-
-async function assertUnitFree(tx: Tx, itemId: number, unit: string) {
-	if (await tx.$count(prices, and(eq(prices.item_id, itemId), eq(prices.unit, unit))))
-		throw new AppError(`단위 ${unit}: 단가 이력에서 쓰고 있어 바꾸거나 지울 수 없습니다.`);
 }
 
 async function updateItem(
@@ -144,7 +105,8 @@ async function updateItem(
 	actor: Actor,
 	id: number,
 	version: number,
-	fields: ReturnType<typeof readItem>['fields']
+	fields: ReturnType<typeof readItem>['fields'],
+	notes: string[]
 ) {
 	const before = await lockRow(tx, items, id, version);
 	if (before.unit !== fields.unit) {
@@ -157,7 +119,7 @@ async function updateItem(
 		if (used)
 			throw fieldError(
 				'unit',
-				'단위환산, BOM, 외주 part list, 단가에서 쓰는 품목은 재고 단위를 바꿀 수 없습니다.'
+				'품목별 단위환산, BOM, 외주 part list, 단가에서 쓰는 품목은 재고 단위를 바꿀 수 없습니다.'
 			);
 	}
 	if (before.unit !== fields.unit && (await tx.$count(doc_lines, eq(doc_lines.item_id, id))))
@@ -192,7 +154,7 @@ async function updateItem(
 		if (
 			await tx.$count(
 				bom_lines,
-				and(eq(bom_lines.parent_id, id), isNotNull(bom_lines.item_process_id))
+				and(eq(bom_lines.parent_id, id), isNotNull(bom_lines.process_id))
 			)
 		)
 			throw fieldError(
@@ -200,7 +162,10 @@ async function updateItem(
 				'BOM에 사용 공정이 남아 있어 자재 사용 방식을 바꿀 수 없습니다. 사용 공정을 먼저 비우세요.'
 			);
 	}
-	return updateRow(tx, actor, items, before, fields);
+	const standard = fields.standard_routing_id;
+	if (standard === before.standard_routing_id) return updateRow(tx, actor, items, before, fields);
+	if (standard) await loadRefs(tx, standard_routings, [standard]);
+	return withBomSteps(tx, actor, [id], notes, () => updateRow(tx, actor, items, before, fields));
 }
 
 export const removeItem = (actor: Actor, data: Record<string, unknown>) =>

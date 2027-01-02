@@ -69,7 +69,7 @@
 				error={form.errors.item_id}
 				onpick={(i) => Object.assign(row, { item_id: i.id, item_code: i.code, item_name: i.name, unit: i.unit })}
 			/>
-			<Field label="단위" required disabled={fixed} bind:value={row.unit} error={form.errors.unit} hint="재고 단위나 단위환산에 있는 단위" />
+			<Field label="단위" required disabled={fixed} bind:value={row.unit} error={form.errors.unit} hint="재고 단위, 단위환산이나 품목별 단위환산에 있는 단위" />
 			<Field label="적용시작일" type="date" required disabled={fixed} bind:value={row.start_date} error={form.errors.start_date} />
 			<Field label="단가" type="number" required disabled={fixed} bind:value={row.price} error={form.errors.price} />
 			<Field label="비고" disabled={fixed} bind:value={row.remark} />

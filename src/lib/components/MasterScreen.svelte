@@ -6,6 +6,7 @@
 	import { filterRows } from '#lib/filter.ts';
 	import { EditForm } from '#lib/form.svelte.ts';
 	import type { ScreenId } from '#lib/screens.ts';
+	import type { Noted } from '#lib/call.ts';
 	import Grid from './Grid.svelte';
 	import Screen from './Screen.svelte';
 	import SearchBar from './SearchBar.svelte';
@@ -55,14 +56,20 @@
 	const locked = $derived(!writable || (form.value.id !== null && lock(form.value)));
 
 	async function save() {
-		const saved = await form.run<number>('save', form.value, `${noun} 정보를 저장했습니다.`);
-		const row = rows.find((r) => r.id === saved);
+		const done = `${noun} 정보를 저장했습니다.`;
+		const saved = await form.run<number | Noted>('save', form.value, done);
+		const { id, note } = typeof saved === 'object' ? (saved ?? { id: null, note: '' }) : { id: saved, note: '' };
+		if (note) form.notice = { tone: 'warn', text: `${done} ${note}` };
+		const row = rows.find((r) => r.id === id);
 		if (row) form.load(pick(row));
 	}
 	async function remove() {
 		if (!confirm(`고른 ${noun} 정보를 지울까요?`)) return;
-		if ((await form.run('remove', form.value, `${noun} 정보를 지웠습니다.`)) !== null)
-			form.load(blank());
+		const done = `${noun} 정보를 지웠습니다.`;
+		const removed = await form.run<Noted | undefined>('remove', form.value, done);
+		if (removed === null) return;
+		if (removed?.note) form.notice = { tone: 'warn', text: `${done} ${removed.note}` };
+		form.load(blank());
 	}
 	async function query() {
 		if (!form.canLeave()) return;

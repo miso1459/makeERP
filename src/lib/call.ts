@@ -1,6 +1,9 @@
 import { deserialize } from '$app/forms';
 import { invalidateAll } from '$app/navigation';
 
+/** 저장한 번호와, 저장하면서 알릴 내용 */
+export type Noted = { id: number; note: string };
+
 export type CallResult<T = unknown> =
 	| { ok: true; result: T }
 	| { ok: false; message: string; fields: Record<string, string> };

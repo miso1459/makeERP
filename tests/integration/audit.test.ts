@@ -15,9 +15,10 @@ import { listItems } from '../../src/lib/server/master/items.ts';
 import { defectCodes, processCodes } from '../../src/lib/server/master/codes.ts';
 import { listPartners } from '../../src/lib/server/master/partners.ts';
 import { listPrices } from '../../src/lib/server/master/prices.ts';
+import { listConversions, listItemUnits } from '../../src/lib/server/master/units.ts';
 import { listWarehouses } from '../../src/lib/server/master/warehouses.ts';
 import { listPartLines, listPartLists } from '../../src/lib/server/master/part-lists.ts';
-import { listRouting } from '../../src/lib/server/master/routing.ts';
+import { listRouting, listStandardLines, listStandards } from '../../src/lib/server/master/routing.ts';
 import { listNotices, saveNotice } from '../../src/lib/server/queries/notices.ts';
 import { readView } from '../../src/lib/server/queries/views.ts';
 import { listStockClosings, closeStock } from '../../src/lib/server/stock/closing.ts';
@@ -102,7 +103,7 @@ it('기준정보와 시스템의 줄도 등록·수정 정보를 준다', async 
 	await db().insert(allowed_networks).values({ name: '공장', cidr: '192.0.2.0/24', created_by: actor.userId, modified_by: kim.actor.userId });
 	await doc('purchase_order', { doc_date: '2027-01-02', partner_id: wood }, [{ item_id: await makeItem('AUDIT-F'), qty: '1', price: '10', price_kind: 'provisional' }]);
 	const lists = [
-		await listBom(db()), await listRouting(db()), await listPartLines(db()), (await listItems(db())).flatMap((i) => i.units), await listProvisional(db(), 'purchase'),
+		await listBom(db()), await listRouting(db()), await listPartLines(db()), await listStandardLines(db()), await listProvisional(db(), 'purchase'),
 		await db().select({ audit: auditOf('allowed_networks') }).from(allowed_networks).orderBy(asc(allowed_networks.id))
 	];
 	for (const [i, rows] of lists.entries()) {
@@ -139,7 +140,7 @@ describe('목록과 조회 화면의 등록·수정 정보', () => {
 
 	it('기준정보와 전표 목록의 줄마다 있다', async () => {
 		await saveNotice(actor, { title: '공지', body: '', posted_on: '2027-01-02', until_on: null, is_pinned: false });
-		const lists = { listItems, listPartners, listWarehouses, listPrices, listPartLists, listNotices, listUsers, listRoles, processes: processCodes.list, defects: defectCodes.list };
+		const lists = { listItems, listStandards, listConversions, listItemUnits, listPartners, listWarehouses, listPrices, listPartLists, listNotices, listUsers, listRoles, processes: processCodes.list, defects: defectCodes.list };
 		for (const [name, list] of Object.entries(lists)) filled(await list(db()), name);
 		const period = { from: '2027-01-01', to: '2027-01-31', price: true };
 		for (const kind of ['purchase_order', 'production_order', 'stock_adjust'] as const) filled(await listDocs(db(), kind, period), kind);

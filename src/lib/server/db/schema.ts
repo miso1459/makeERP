@@ -188,7 +188,9 @@ export const items = pgTable(
 		lot_date_format: text(),
 		lot_use_seq: boolean(),
 		shelf_days: integer(),
-		safety_stock: numeric({ precision: 18, scale: 6 })
+		safety_stock: numeric({ precision: 18, scale: 6 }),
+		/** 품목별공정이 없을 때 쓰는 공정 */
+		standard_routing_id: ref().references((): AnyPgColumn => standard_routings.id)
 	},
 	(t) => [
 		oneOf('items_category_check', t.category, ['product', 'semi', 'raw', 'sub']),
@@ -204,6 +206,8 @@ export const items = pgTable(
 			'items_lot_auto_check',
 			sql`(${t.lot_mode} = 'auto') = (${t.lot_date_format} is not null and ${t.lot_use_seq} is not null)`
 		),
+		index('items_standard_routing_index').on(t.standard_routing_id),
+		check('items_standard_routing_check', sql`${t.procurement} <> 'buy' or ${t.standard_routing_id} is null`),
 		check('items_shelf_days_check', sql`${t.shelf_days} > 0`),
 		check('items_safety_stock_check', sql`${t.safety_stock} >= 0`)
 	]
@@ -222,6 +226,22 @@ export const item_units = pgTable(
 	(t) => [
 		unique('item_units_item_unit_unique').on(t.item_id, t.unit),
 		check('item_units_factor_check', sql`${t.factor} > 0`)
+	]
+);
+
+/** 재고 단위가 base_unit인 모든 품목에 적용한다: 1 unit = factor base_unit */
+export const unit_conversions = pgTable(
+	'unit_conversions',
+	{
+		...editable(),
+		unit: text().notNull(),
+		factor: numeric({ precision: 18, scale: 6 }).notNull(),
+		base_unit: text().notNull()
+	},
+	(t) => [
+		unique('unit_conversions_unit_base_unique').on(t.unit, t.base_unit),
+		check('unit_conversions_factor_check', sql`${t.factor} > 0`),
+		check('unit_conversions_unit_check', sql`${t.unit} <> ${t.base_unit}`)
 	]
 );
 
@@ -297,6 +317,30 @@ export const item_processes = pgTable(
 	(t) => [check('item_processes_seq_check', sql`${t.seq} > 0`)]
 );
 
+/** 여러 품목이 함께 쓰는 공정 목록. name이 품목등록에서 고르는 별칭이다. */
+export const standard_routings = pgTable('standard_routings', {
+	...editable(),
+	...active(),
+	name: text().notNull().unique('standard_routings_name_unique')
+});
+
+/** (standard_routing_id, seq) 유일 제약은 0007에서 만든다. */
+export const standard_routing_lines = pgTable(
+	'standard_routing_lines',
+	{
+		...editable(),
+		standard_routing_id: ref()
+			.notNull()
+			.references(() => standard_routings.id, { onDelete: 'cascade' }),
+		seq: integer().notNull(),
+		process_id: ref()
+			.notNull()
+			.references(() => processes.id),
+		inspect: boolean().notNull().default(false)
+	},
+	(t) => [check('standard_routing_lines_seq_check', sql`${t.seq} > 0`)]
+);
+
 /** 기간 겹침 제약은 0001_constraints.sql에서 만든다. loss_rate는 비율이다(1% = 0.01). */
 export const bom_lines = pgTable(
 	'bom_lines',
@@ -312,13 +356,16 @@ export const bom_lines = pgTable(
 		qty: numeric({ precision: 18, scale: 6 }).notNull(),
 		loss_rate: numeric({ precision: 7, scale: 4 }).notNull().default('0'),
 		supply: text(),
-		item_process_id: ref().references(() => item_processes.id),
+		/** 사용 공정. 품목에 적용되는 공정에서 process_id가 process_nth번째로 나오는 것 */
+		process_id: ref().references(() => processes.id),
+		process_nth: integer(),
 		start_date: date({ mode: 'string' }).notNull(),
 		end_date: date({ mode: 'string' })
 	},
 	(t) => [
 		index('bom_lines_child_index').on(t.child_id),
 		oneOf('bom_lines_supply_check', t.supply, ['free', 'paid']),
+		check('bom_lines_process_check', sql`(${t.process_id} is null) = (${t.process_nth} is null) and ${t.process_nth} > 0`),
 		check('bom_lines_self_check', sql`${t.parent_id} <> ${t.child_id}`),
 		check('bom_lines_qty_check', sql`${t.qty} > 0`),
 		check('bom_lines_loss_rate_check', sql`${t.loss_rate} >= 0`),

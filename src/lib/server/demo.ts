@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { Actor } from './audit.ts';
 import { db } from './db/index.ts';
-import { item_processes, items, partners, users } from './db/schema.ts';
+import { items, partners, users } from './db/schema.ts';
 import { today } from './input.ts';
 import { saveNotice } from './queries/notices.ts';
 import { defectCodes, processCodes } from './master/codes.ts';
@@ -11,7 +11,8 @@ import { saveItem } from './master/items.ts';
 import { savePartList } from './master/part-lists.ts';
 import { savePartner } from './master/partners.ts';
 import { addPrice } from './master/prices.ts';
-import { saveRouting } from './master/routing.ts';
+import { saveRouting, saveStandard } from './master/routing.ts';
+import { saveConversion, saveItemUnit } from './master/units.ts';
 import { saveWarehouse } from './master/warehouses.ts';
 
 const START = '2026-01-01';
@@ -98,6 +99,11 @@ export async function seedDemo(): Promise<boolean> {
 	] as const)
 		await saveNotice(actor, { title, body, is_pinned, posted_on: today() });
 
+	const processes = await processCodes.list(db());
+	const processId = (name: string) => processes.find((p) => p.name === name)!.id;
+	const rowsOf = (names: readonly string[]) => names.map((name, i) => ({ seq: (i + 1) * 10, process_id: processId(name) }));
+	const standard = await saveStandard(actor, { name: '재단·조립', rows: rowsOf(['재단', '조립']), ...on });
+
 	const ids = new Map<string, number>();
 	for (const [code, name, spec, category, unit, procurement] of ITEMS)
 		ids.set(
@@ -116,23 +122,21 @@ export async function seedDemo(): Promise<boolean> {
 				inspect_in: category === 'raw',
 				inspect_final: category === 'product',
 				allow_negative: category === 'sub',
-				units: code === 'SM-306' ? [{ unit: 'BOX', factor: '100' }] : [],
+				standard_routing_id: code === 'SA-130' ? standard : '',
 				...on
 			})
 		);
 
-	const processes = await processCodes.list(db());
-	const processId = (name: string) => processes.find((p) => p.name === name)!.id;
+	await saveConversion(actor, { unit: 'DOZEN', factor: '12', base_unit: 'EA' });
+	await saveItemUnit(actor, { item_id: ids.get('SM-306'), unit: 'BOX', factor: '100' });
 	for (const [code, names] of [
 		['SA-110', ['재단']],
-		['SA-130', ['재단', '조립']],
 		['DK-100', ['조립', '포장']]
 	] as const)
 		await saveRouting(actor, {
 			item_id: ids.get(code),
-			rows: names.map((name, i) => ({ seq: (i + 1) * 10, process_id: processId(name) }))
+			rows: rowsOf(names)
 		});
-	const steps = await db().select().from(item_processes).where(eq(item_processes.item_id, ids.get('DK-100')!));
 
 	for (const [parent, lines] of Object.entries(BOM))
 		await saveBom(actor, {
@@ -142,8 +146,7 @@ export async function seedDemo(): Promise<boolean> {
 				qty,
 				loss_pct,
 				supply: parent === 'SA-120' ? extra : '',
-				item_process_id:
-					parent === 'DK-100' ? steps.find((s) => s.process_id === processId(extra))!.id : '',
+				process_key: parent === 'DK-100' ? `${processId(extra)}/1` : '',
 				start_date: START,
 				...on
 			}))

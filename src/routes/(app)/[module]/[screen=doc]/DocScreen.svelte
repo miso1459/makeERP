@@ -211,20 +211,43 @@
 		...(kind === 'purchase_return' && { stock_state: 'bad' }),
 		...(kind === 'disposal' && { disposal: 'scrap' })
 	});
+	/** 줄마다 그 품목과 단위의 단가와, 쓸 수 있는 단위를 찾는다. */
+	type Priced = { price: string | null; units: string[] };
+	async function findPrices(rows: { item_id: unknown; unit: unknown }[]): Promise<Priced[] | null> {
+		if (!def.price || kind === 'supply_issue' || !form.value.doc_date || rows.length === 0) return null;
+		const answer = await call<Priced[]>('prices', { ...form.value, rows }, { refresh: false });
+		return answer.ok ? answer.result : null;
+	}
+	/** 단위를 고치면 앞 단위의 단가를 남기지 않고 그 단위의 단가를 다시 찾는다. */
+	async function edit(key: unknown, field: string, value: unknown) {
+		const before = lines.rows.find((r) => r.key === key);
+		lines.edit(key, field, value);
+		if (field !== 'unit' || !before || before.source_line_id || before.unit === value) return;
+		const shown = data.access.price && def.price;
+		if (shown) lines.edit(key, 'price', '');
+		const answer = await findPrices([{ item_id: before.item_id, unit: value }]);
+		const now = lines.rows.find((r) => r.key === key);
+		if (!answer || !now || now.unit !== value) return;
+		const [{ price, units }] = answer;
+		if (!units.includes(String(value)))
+			form.notice = { tone: 'bad', text: `${before.item_name}에 등록하지 않은 단위입니다: ${value || '빈칸'}. 쓸 수 있는 단위: ${units.join(', ')}` };
+		else if (shown && price && !now.price) {
+			lines.edit(key, 'price', price);
+			form.notice = null;
+		} else if (shown && !price && form.value.partner_id)
+			form.notice = { tone: 'warn', text: `${before.item_name}의 ${value} 단가가 없습니다. 단가를 입력하세요.` };
+		else form.notice = null;
+	}
 	async function addItems(found: Found[]) {
 		if (kind === 'production_order' && (found.length > 1 || lines.rows.length > 0)) {
 			form.notice = { tone: 'bad', text: '제조오더에는 생산품을 하나만 넣습니다.' };
 			return;
 		}
-		let prices: Record<string, string | null> = {};
-		if (def.price && data.access.price && form.value.partner_id && form.value.doc_date && kind !== 'supply_issue') {
-			const answer = await call<typeof prices>('prices', { ...form.value, items: found.map((f) => f.id) }, { refresh: false });
-			if (answer.ok) prices = answer.result;
-		}
+		const prices = data.access.price && form.value.partner_id ? await findPrices(found.map((f) => ({ item_id: f.id, unit: f.unit }))) : null;
 		lines.add(
-			...found.map((f) => ({
+			...found.map((f, i) => ({
 				...common(), item_id: f.id, item_code: f.code, item_name: f.name, spec: f.spec, unit: f.unit, lot_mode: f.lot_mode,
-				...(prices[f.id] && { price: prices[f.id] })
+				...(prices?.[i].price && { price: prices[i].price })
 			}))
 		);
 	}
@@ -232,11 +255,10 @@
 	async function pickPartner(p: Found) {
 		Object.assign(form.value, { partner_id: p.id, partner_code: p.code, partner_name: p.name });
 		const empty = lines.rows.filter((r) => !r.source_line_id && !r.price);
-		if (!def.price || !data.access.price || !form.value.doc_date || kind === 'supply_issue' || empty.length === 0) return;
-		const answer = await call<Record<string, string | null>>('prices', { ...form.value, items: empty.map((r) => r.item_id) }, { refresh: false });
-		if (!answer.ok) return;
-		const none = empty.filter((r) => !answer.result[r.item_id as number]);
-		for (const r of empty) if (answer.result[r.item_id as number]) lines.edit(r.key, 'price', answer.result[r.item_id as number]);
+		const answer = data.access.price ? await findPrices(empty.map((r) => ({ item_id: r.item_id, unit: r.unit }))) : null;
+		if (!answer) return;
+		const none = empty.filter((_, i) => !answer[i].price);
+		for (const [i, r] of empty.entries()) if (answer[i].price) lines.edit(r.key, 'price', answer[i].price);
 		if (none.length)
 			form.notice = { tone: 'warn', text: `${p.name}의 단가가 없는 품목: ${none.map((r) => r.item_name).join(', ')}. 다른 거래처의 품목이면 행삭제하세요.` };
 	}
@@ -458,7 +480,7 @@
 		filter={false}
 		selected={lines.selected}
 		onselect={(row) => (lines.selected = String(row.key))}
-		onedit={open ? lines.edit : undefined}
+		onedit={open ? edit : undefined}
 		empty={open ? `품목이 없습니다. ${sourceName ?? ''}${sourceName && filter !== undefined ? '나 ' : ''}${filter !== undefined ? '행추가' : ''}를 누르세요.` : '품목이 없습니다.'}
 	/>
 

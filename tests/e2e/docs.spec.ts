@@ -124,6 +124,50 @@ test('발주를 확정하고 입고해 재고를 늘린다', async ({ page }) =>
 	await expect(page.getByText('315,000').first()).toBeVisible();
 });
 
+test('발주 줄의 단위를 바꾸면 그 단위의 단가를 찾는다', async ({ page }) => {
+	await login(page);
+	page.on('dialog', (d) => d.accept());
+	await page.goto('/purchase/purchase-orders');
+	await page.getByRole('button', { name: '공급처 *', exact: true }).click();
+	await page.getByRole('dialog', { name: '공급처 찾기' }).getByText('연습 철물').click();
+	await toolbar(page, '행추가').click();
+	const items = page.getByRole('dialog', { name: '품목 찾기' });
+	await items.getByText('높이조절 발').click();
+	await items.getByRole('button', { name: /넣기/ }).click();
+	await edit(page, '자재 발주 품목', '수량', '3');
+	await edit(page, '자재 발주 품목', '단가', '999');
+	await edit(page, '자재 발주 품목', '단위', 'BOX');
+	await expect(page.getByText('금액 합계 75,000원')).toBeVisible();
+	await edit(page, '자재 발주 품목', '단위', 'DOZEN');
+	await expect(notice(page)).toContainText('DOZEN 단가가 없습니다');
+	await edit(page, '자재 발주 품목', '단위', 'XX');
+	await expect(notice(page)).toContainText('쓸 수 있는 단위: EA, BOX, DOZEN');
+});
+
+test('전체 구조에서 품목을 골라 표준공정을 품목별공정으로 바꾼다', async ({ page }) => {
+	await login(page);
+	page.on('dialog', (d) => d.accept());
+	await page.goto('/master/standard-routings');
+	await toolbar(page, '신규').click();
+	await page.getByRole('textbox', { name: '별칭 *' }).fill('시험 공정');
+	await toolbar(page, '저장').click();
+	await expect(notice(page)).toContainText('한 줄 이상');
+	await page.goto('/master/routing');
+	await page.getByRole('button', { name: '생산품 *' }).click();
+	await page.getByRole('dialog', { name: '생산품 찾기' }).getByText('연습용 책상').click();
+	const tree = page.getByRole('list').filter({ hasText: '상판 반제품' });
+	await expect(tree.getByText('표준: 재단·조립')).toBeVisible();
+	await expect(tree.getByRole('button', { name: /^합판/ })).toBeDisabled();
+	await tree.getByRole('button', { name: /서랍 반제품/ }).click();
+	await expect(page.getByRole('heading', { name: /서랍 반제품의 공정/ })).toBeVisible();
+	await expect(page.getByRole('grid', { name: '표준공정' }).getByText('P10 재단')).toBeVisible();
+	await page.getByRole('button', { name: '표준공정 불러와서 고치기' }).click();
+	await expect(page.getByRole('grid', { name: '공정 순서' }).getByText('P20 조립')).toBeVisible();
+	await toolbar(page, '저장').click();
+	await expect(notice(page)).toContainText('품목별공정을 저장했습니다.');
+	await expect(tree.getByRole('button', { name: /서랍 반제품/ })).toContainText('품목별 2');
+});
+
 test('공정 실적을 넣으면 차감할 자재를 보여 주고 바로 확정한다', async ({ page }) => {
 	await login(page);
 	page.on('dialog', (d) => d.accept());

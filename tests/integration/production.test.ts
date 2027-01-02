@@ -5,15 +5,15 @@ import { saveBom } from '../../src/lib/server/master/bom.ts';
 import { listRequirements, listProgress } from '../../src/lib/server/queries/production.ts';
 import { saveRouting } from '../../src/lib/server/master/routing.ts';
 import { processCodes } from '../../src/lib/server/master/codes.ts';
-import { item_processes } from '../../src/lib/server/db/schema.ts';
-import { eq } from 'drizzle-orm';
 import { actor, cancel, doc, id, ledgerMatchesStock, load, makeItem, read, start, stockOf } from './docs.ts';
 import { refuses } from './helper.ts';
 
-let w1: number, w2: number, defect: number;
+let w1: number, w2: number, defect: number, all: { id: number; name: string }[];
+const processOf = (name: string) => all.find((p) => p.name === name)!.id;
 beforeAll(async () => {
 	await start();
 	[w1, w2, defect] = [await id('WH-01'), await id('WH-02'), await id('D01')];
+	all = await processCodes.list(db());
 });
 afterAll(ledgerMatchesStock);
 
@@ -33,18 +33,16 @@ async function product(issue_method: string, routing = true, more = {}) {
 	const tag = `P${++n}`;
 	const [a, b] = [await makeItem(`${tag}-A`), await makeItem(`${tag}-B`, { lot_mode: 'none' })];
 	const item = await makeItem(tag, { category: 'product', procurement: 'make', issue_method, ...more });
-	let steps: number[] = [];
+	const keys = ['재단', '조립'].map((name) => `${processOf(name)}/1`);
 	if (routing) {
-		const all = await processCodes.list(db());
-		await saveRouting(actor, { item_id: item, rows: ['재단', '조립'].map((name, i) => ({ seq: (i + 1) * 10, process_id: all.find((p) => p.name === name)!.id, inspect: !!(more as { check?: boolean }).check && i === 0 })) });
-		steps = (await db().select().from(item_processes).where(eq(item_processes.item_id, item)).orderBy(item_processes.seq)).map((s) => s.id);
+		await saveRouting(actor, { item_id: item, rows: ['재단', '조립'].map((name, i) => ({ seq: (i + 1) * 10, process_id: processOf(name), inspect: !!(more as { check?: boolean }).check && i === 0 })) });
 	}
 	const by = issue_method === 'by_process' && routing;
 	await saveBom(actor, {
 		item_id: item,
 		rows: [
-			{ child_id: a, qty: '1', loss_pct: '0', start_date: '2026-01-01', is_active: true, item_process_id: by ? steps[0] : '' },
-			{ child_id: b, qty: '2', loss_pct: '50', start_date: '2026-01-01', is_active: true, item_process_id: by ? steps[1] : '' }
+			{ child_id: a, qty: '1', loss_pct: '0', start_date: '2026-01-01', is_active: true, process_key: by ? keys[0] : '' },
+			{ child_id: b, qty: '2', loss_pct: '50', start_date: '2026-01-01', is_active: true, process_key: by ? keys[1] : '' }
 		]
 	});
 	await give([[a, '100'], [b, '100']]);

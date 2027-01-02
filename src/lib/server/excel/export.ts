@@ -13,7 +13,8 @@ import { listItems } from '../master/items.ts';
 import { listPartLines } from '../master/part-lists.ts';
 import { listPartners } from '../master/partners.ts';
 import { listPrices } from '../master/prices.ts';
-import { listRouting } from '../master/routing.ts';
+import { listRouting, listStandardLines } from '../master/routing.ts';
+import { listConversions, listItemUnits } from '../master/units.ts';
 import { listWarehouses } from '../master/warehouses.ts';
 import { listRoles } from '../system/roles.ts';
 import { listUsers } from '../system/users.ts';
@@ -26,6 +27,8 @@ import { readView } from '../queries/views.ts';
 type Rows = Record<string, unknown>[];
 const SOURCES: Record<keyof typeof LIST_COLUMNS, (reader: Reader) => Promise<Rows>> = {
 	items: listItems,
+	'unit-conversions': listConversions,
+	'item-units': listItemUnits,
 	partners: listPartners,
 	warehouses: listWarehouses,
 	processes: processCodes.list,
@@ -33,6 +36,7 @@ const SOURCES: Record<keyof typeof LIST_COLUMNS, (reader: Reader) => Promise<Row
 	company: async (reader) => [await readCompany(reader)].filter((r) => r !== null),
 	notices: listNotices,
 	routing: listRouting,
+	'standard-routings': listStandardLines,
 	bom: listBom,
 	'part-lists': listPartLines,
 	prices: listPrices,

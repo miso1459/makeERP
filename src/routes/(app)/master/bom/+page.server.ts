@@ -3,7 +3,7 @@ import { db } from '#lib/server/db/index.ts';
 import { today } from '#lib/server/input.ts';
 import { bomTree, listBom, saveBom } from '#lib/server/master/bom.ts';
 import { findItem } from '#lib/server/master/items.ts';
-import { listRouting } from '#lib/server/master/routing.ts';
+import { routingsOf } from '#lib/server/master/routing.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -19,7 +19,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		today: today(),
 		tree: root ? await bomTree(db(), root.id, on) : [],
 		lines: item ? await listBom(db(), item.id) : [],
-		routing: item ? await listRouting(db(), item.id) : [],
+		routing: item ? (await routingsOf(db(), [item.id])).get(item.id)!.steps : [],
 		writable: locals.permissions!.bom.scope === 'write'
 	};
 };

@@ -12,12 +12,15 @@
 
 | 화면 | 주소 | 볼 것 |
 | :- | :- | :- |
-| 품목등록 | /master/items | 조달구분, 로트 부여 방식, 자재 차감 시점, 마이너스 허용, 검사 설정 |
+| 품목등록 | /master/items | 표준공정 고르기, 조달구분, 로트 부여 방식, 자재 차감 시점, 마이너스 허용, 검사 설정 |
+| 단위환산 | /master/unit-conversions | 1 DOZEN = 12 EA처럼 등록. 재고 단위가 같은 모든 품목에 적용 |
+| 품목별 단위환산 | /master/item-units | 그 품목에만 적용. 단위환산보다 먼저 씀 |
 | 거래처등록 | /master/partners | 고객, 공급처, 외주처 구분. 외주처는 창고가 함께 생김 |
 | 창고등록 | /master/warehouses | 사내 창고와 외주처 창고 |
 | 공정등록 | /master/processes | 공정 목록 |
+| 표준공정등록 | /master/standard-routings | 여러 품목이 쓰는 공정 순서를 별칭으로 저장. 쓰는 품목 수 |
 | BOM등록 | /master/bom | 단계별 펼쳐 보기, 로스율, 투입 공정 |
-| 품목별공정등록 | /master/routing | 공정 순서 |
+| 품목별공정등록 | /master/routing | 왼쪽 전체 구조에서 품목을 고르면 오른쪽에 공정. 품목별공정이 없으면 표준공정을 보이고, 불러와서 고칠 수 있음 |
 | 외주 part list 등록 | /master/part-lists | 무상과 유상 사급 구분 |
 | 단가이력조회 | /master/prices | 적용일별 단가. 고치려면 지우고 다시 등록 |
 | 불량유형등록 | /master/defects | 불량 유형 |

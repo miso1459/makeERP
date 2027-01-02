@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { ACTIVE, labelOf, PROCUREMENT, SUPPLY, type Col } from '#lib/columns.ts';
+	import BomTree from '#lib/components/BomTree.svelte';
 	import Grid from '#lib/components/Grid.svelte';
 	import Lookup, { type Found } from '#lib/components/Lookup.svelte';
 	import LookupField from '#lib/components/LookupField.svelte';
@@ -24,6 +25,12 @@
 	const byProcess = $derived(data.item?.issue_method === 'by_process');
 	const open = $derived(!!data.item && data.item.procurement !== 'buy' && data.writable);
 
+	const steps = $derived(data.routing.map((r) => ({ value: `${r.process_id}/${r.nth}`, label: `${r.seq} ${r.process_name}` })));
+	/** 공정을 고쳐서 이제는 없는 사용 공정도 무엇이었는지 보인다. */
+	const gone = $derived(
+		[...new Map(data.lines.filter((l) => l.process_key && !steps.some((s) => s.value === l.process_key)).map((l) => [l.process_key!, l.process_name]))]
+			.map(([value, name]) => ({ value, label: `(없는 공정) ${name}`, tone: 'bad' as const }))
+	);
 	const columns: Col[] = $derived([
 		STATE_COLUMN,
 		{ field: 'child_code', header: '부품코드', width: 120 },
@@ -36,10 +43,10 @@
 		...(byProcess
 			? [
 					{
-						field: 'item_process_id',
+						field: 'process_key',
 						header: '사용 공정',
 						width: 130,
-						choices: data.routing.map((r) => ({ value: String(r.id), label: `${r.seq} ${r.process_name}` })),
+						choices: [{ value: '', label: '(비움)' }, ...steps, ...gone],
 						edit: true
 					} as Col
 				]
@@ -50,7 +57,7 @@
 		{ field: 'remark', header: '비고', width: 140, edit: true }
 	]);
 	const missing = $derived(
-		byProcess ? form.lines.rows.filter((r) => String(r.is_active) === 'true' && !r.item_process_id).length : 0
+		byProcess ? form.lines.rows.filter((r) => String(r.is_active) === 'true' && !steps.some((s) => s.value === r.process_key)).length : 0
 	);
 
 	async function move(item: number, root: number, date = data.date) {
@@ -67,7 +74,7 @@
 				qty: '1',
 				loss_pct: '0',
 				supply: outsource ? 'free' : '',
-				item_process_id: '',
+				process_key: '',
 				start_date: data.today,
 				end_date: '',
 				is_active: 'true',
@@ -117,28 +124,9 @@
 	</div>
 	{#if data.item}
 		<div class="grid gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
-			<section class="card flex flex-col gap-2 self-start">
-				<h2 class="font-semibold">전체 구조</h2>
-				<ul class="flex flex-col">
-					{#each data.tree as node (node.path)}
-						<li style:padding-left="{node.level * 16}px">
-							<button
-								type="button"
-								class={[
-									'flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left enabled:hover:bg-field',
-									node.item_id === data.item.id && 'bg-selected font-semibold'
-								]}
-								disabled={node.procurement === 'buy'}
-								onclick={() => move(node.item_id, data.root!.id)}
-							>
-								<span class="min-w-0 flex-1 truncate" title="{node.code} {node.name}">{node.name}</span>
-								{#if node.qty}<span class="note shrink-0">{node.qty} {node.unit}</span>{/if}
-							</button>
-						</li>
-					{/each}
-				</ul>
-				<p class="note">실소요량입니다. 생산이나 외주 품목을 누르면 그 아래 부품을 고칠 수 있습니다.</p>
-			</section>
+			<BomTree tree={data.tree} current={data.item.id} onpick={(id) => move(id, data.root!.id)}>
+				실소요량입니다. 생산이나 외주 품목을 누르면 그 아래 부품을 고칠 수 있습니다.
+			</BomTree>
 			<section class="flex min-w-0 flex-col gap-2">
 				<h2 class="font-semibold">
 					{data.item.code} {data.item.name}의 부품
@@ -146,8 +134,8 @@
 				</h2>
 				{#if missing > 0}
 					<p class="rounded-lg bg-warn-bg px-3.5 py-2 text-warn">
-						사용 공정을 정하지 않은 부품이 {missing}개 있습니다. 저장은 되지만 생산을 시작하기 전에 정해야 합니다.
-						{#if data.routing.length === 0}<a class="underline" href="/master/routing?item={data.item.id}">공정 순서 등록하기</a>{/if}
+						사용 공정을 정하지 않았거나 공정 순서에 없는 부품이 {missing}개 있습니다. 저장은 되지만 생산을 시작하기 전에 정해야 합니다.
+						{#if data.routing.length === 0}<a class="underline" href="/master/routing?item={data.item.id}">공정 순서 등록하기</a> 또는 품목등록에서 표준공정을 고르세요.{/if}
 					</p>
 				{/if}
 				<Grid

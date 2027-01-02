@@ -5,10 +5,11 @@ import { DISPOSAL, PRICE_KIND, SUPPLY, values } from '../../columns.ts';
 import { audit, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save, updateRow } from '../crud.ts';
 import { db, type Reader, type Tx } from '../db/index.ts';
-import { doc_lines, docs, item_units, items, lots, partners, stock_ledger, warehouses } from '../db/schema.ts';
+import { doc_lines, docs, items, lots, partners, stock_ledger, warehouses } from '../db/schema.ts';
 import { AppError, fieldError } from '../errors.ts';
 import { Input } from '../input.ts';
 import { loadRefs } from '../master/refs.ts';
+import { factorsOf } from '../master/units.ts';
 import { readLines } from '../master/lines.ts';
 import type { ScreenAccess } from '../permissions.ts';
 import { loadSettings } from '../settings.ts';
@@ -183,7 +184,7 @@ export async function storeDoc(tx: Tx, who: Who, kind: DocKindId, data: Record<s
 				copied_from: input.optionalId('copied_from', '복사한 전표')
 			});
 
-	const units = await tx.select().from(item_units).where(inArray(item_units.item_id, [...itemMap.keys()]));
+	const units = def.price ? await factorsOf(tx, [...itemMap.values()]) : null;
 	const lines: LineInput[] = [];
 	for (const [i, { id: _, ...line }] of given.entries()) {
 		const item = itemMap.get(line.item_id)!;
@@ -194,9 +195,9 @@ export async function storeDoc(tx: Tx, who: Who, kind: DocKindId, data: Record<s
 				? source.line.factor
 				: unit === item.unit
 					? '1'
-					: units.find((u) => u.item_id === item.id && u.unit === unit)?.factor;
+					: units?.get(item.id)!.get(unit);
 		if (!factor)
-			throw new AppError(`${i + 1}번 줄: ${item.code}에 등록하지 않은 단위입니다.`, { unit: '단위환산을 먼저 등록하세요.' });
+			throw new AppError(`${i + 1}번 줄: ${item.code}에 등록하지 않은 단위입니다. 단위환산이나 품목별 단위환산에 먼저 등록하세요.`, { unit: '단위환산을 먼저 등록하세요.' });
 		lines.push({
 			...line,
 			seq: i + 1,

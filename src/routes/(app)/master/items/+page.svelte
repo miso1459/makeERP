@@ -1,13 +1,10 @@
 <script lang="ts">
 	import { ACTIVE, CATEGORY, ISSUE_METHOD, LIST_COLUMNS, LOT_DATE, LOT_MODE, PROCUREMENT } from '#lib/columns.ts';
-	import AuditCell, { type Audit } from '#lib/components/AuditCell.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import MasterScreen from '#lib/components/MasterScreen.svelte';
-	import { X } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	type Unit = { id: number | null; unit: string; factor: string; audit: Audit | null };
 	const blank = () => ({
 		id: null as number | null,
 		version: 1,
@@ -29,7 +26,8 @@
 		safety_stock: null as string | null,
 		is_active: true,
 		remark: '',
-		units: [] as Unit[]
+		standard_routing_id: null as number | null,
+		has_routing: false
 	});
 	type Item = ReturnType<typeof blank>;
 
@@ -47,6 +45,7 @@
 	function setProcurement(item: Item, value: string | null) {
 		item.procurement = value;
 		item.issue_method = value === 'make' ? (item.issue_method ?? 'by_process') : null;
+		if (value === 'buy') item.standard_routing_id = null;
 	}
 </script>
 
@@ -62,11 +61,7 @@
 		{ field: 'category', label: '품목구분', choices: CATEGORY },
 		{ field: 'is_active', label: '사용여부', choices: ACTIVE }
 	]}
-	copyable={(item) => ({ ...item, code: '', units: item.units.map((u) => ({ ...u, id: null, audit: null })) })}
-	rowAction={{
-		add: (item) => item.units.push({ id: null, unit: '', factor: '', audit: null }),
-		remove: (item) => item.units.pop()
-	}}
+	copyable={(item) => ({ ...item, code: '', has_routing: false })}
 >
 	{#snippet cards(form, locked)}
 		{const item = $derived(form.value)}
@@ -97,6 +92,18 @@
 					bind:value={item.issue_method}
 					error={form.errors.issue_method}
 				/>
+				<Field
+					label="표준공정"
+					type="select"
+					blank={item.procurement === 'buy' ? '구매 품목은 쓰지 않음' : '선택 안 함'}
+					choices={data.standards
+						.filter((s) => s.is_active || s.id === item.standard_routing_id)
+						.map((s) => ({ value: String(s.id), label: s.name }))}
+					disabled={locked || !item.procurement || item.procurement === 'buy'}
+					hint={item.has_routing ? '품목별공정이 등록되어 있어 표준공정 대신 품목별공정을 씁니다.' : undefined}
+					bind:value={() => (item.standard_routing_id ? String(item.standard_routing_id) : null), (v) => (item.standard_routing_id = v ? Number(v) : null)}
+					error={form.errors.standard_routing_id}
+				/>
 			</section>
 			<section class="card flex flex-col gap-3">
 				<h2 class="text-base font-semibold">재고와 검사</h2>
@@ -116,22 +123,6 @@
 					<Field type="switch" label="순번 사용" disabled={locked || item.lot_mode !== 'auto'} bind:value={() => item.lot_use_seq ?? false, (on) => (item.lot_use_seq = on)} />
 					<Field label="유효일수" type="number" placeholder="비우면 관리 안 함" disabled={locked} bind:value={item.shelf_days} error={form.errors.shelf_days} />
 					<Field label="로트번호 예시" disabled value={lotExample(item)} />
-				</section>
-				<section class="card flex flex-col gap-2">
-					<h2 class="text-base font-semibold">단위환산</h2>
-					<p class="note">전표 수량 × 환산값 = 재고 수량. 행추가로 단위를 더합니다.</p>
-					{#each item.units as unit, i (unit)}
-						<div class="flex items-center gap-2">
-							<span>1</span>
-							<input class="field" aria-label="단위" placeholder="BOX" disabled={locked} bind:value={unit.unit} />
-							<span>=</span>
-							<input class="field text-right" aria-label="환산값" placeholder="100" inputmode="decimal" disabled={locked} bind:value={unit.factor} />
-							<span class="whitespace-nowrap">{item.unit}</span>
-							{#if unit.audit}<AuditCell audit={unit.audit} />{/if}
-							<button type="button" class="btn" aria-label="단위 삭제" disabled={locked} onclick={() => item.units.splice(i, 1)}><X size={14} /></button>
-						</div>
-					{/each}
-					{#if form.errors.factor}<p class="text-xs text-bad">{form.errors.factor}</p>{/if}
 				</section>
 			</div>
 		</div>

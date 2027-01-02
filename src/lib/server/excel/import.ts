@@ -3,13 +3,13 @@ import readXlsxFile from 'read-excel-file/node';
 import { SHEETS, type SheetSpec } from '../../excel-sheets.ts';
 import type { ScreenId } from '../../screens.ts';
 import type { Actor } from '../audit.ts';
-import { insertRow } from '../crud.ts';
 import { db, type Tx } from '../db/index.ts';
-import { item_units, items, warehouses } from '../db/schema.ts';
+import { items, standard_routings, warehouses } from '../db/schema.ts';
 import { confirmIn, storeDoc, type Who } from '../docs/core.ts';
 import { lockPosting } from '../stock/post.ts';
-import { AppError, translateDbError } from '../errors.ts';
-import { insertItem, readItem, readUnit } from '../master/items.ts';
+import { AppError, fieldError, translateDbError } from '../errors.ts';
+import { insertItem, readItem } from '../master/items.ts';
+import { readItemUnit, storeItemUnit } from '../master/units.ts';
 import { readPartner, storePartner } from '../master/partners.ts';
 import { readBomLine, storeBom } from '../master/bom.ts';
 
@@ -33,10 +33,13 @@ export async function parseWorkbook(file: Buffer): Promise<{ sheets: Parsed; err
 	const errors: ImportError[] = [];
 	const sheets: Parsed = [];
 	for (const spec of SHEETS) {
-		const sheet = book.find((s) => s.sheet.trim() === spec.name);
-		if (!sheet || sheet.data.length === 0) continue;
+		const found = book.filter((s) => [spec.name, ...(spec.aliases ?? [])].includes(s.sheet.trim()) && s.data.length > 0);
+		if (found.length > 1)
+			errors.push({ sheet: spec.name, row: 1, column: '', message: `같은 시트가 두 개 있습니다: ${found.map((s) => s.sheet.trim()).join(', ')}. 하나로 합치세요.` });
+		const [sheet] = found;
+		if (!sheet || found.length > 1) continue;
 		const header = sheet.data[0].map((cell) => String(cell ?? '').trim());
-		const missing = spec.columns.filter((c) => !header.includes(c.header));
+		const missing = spec.columns.filter((c) => !c.optional && !header.includes(c.header));
 		for (const col of missing)
 			errors.push({ sheet: spec.name, row: 1, column: col.header, message: '열이 없습니다. 양식의 열 이름을 그대로 두세요.' });
 		const filled = sheet.data
@@ -100,7 +103,7 @@ export async function importWorkbook(
 
 	try {
 		await db().transaction(async (tx) => {
-			if (sheets.some((s) => s.spec.screen === 'adjust')) await lockPosting(tx);
+			if (sheets.some((s) => ['adjust', 'item-units'].includes(s.spec.screen))) await lockPosting(tx);
 			await tx.execute(sql`set constraints all immediate`);
 			const failedCodes = new Set<string>();
 			const attempt = async (spec: SheetSpec, { row, bad }: SheetRow, work: (tx: Tx) => Promise<unknown>) => {
@@ -123,8 +126,15 @@ export async function importWorkbook(
 			const rowsOf = (name: string) => sheets.find((s) => s.spec.name === name);
 
 			const itemSheet = rowsOf('품목');
+			const standards = new Map((await tx.select().from(standard_routings)).map((s) => [s.name, s.id]));
+			const addItem = (t: Tx, { values }: SheetRow) => {
+				const name = String(values.standard_routing_id);
+				const standard_routing_id = name ? standards.get(name) : '';
+				if (standard_routing_id === undefined) throw fieldError('standard_routing_id', `"${name}"은 없는 표준공정입니다.`);
+				return insertItem(t, actor, readItem({ ...values, standard_routing_id }));
+			};
 			for (const row of itemSheet?.rows ?? [])
-				if (!(await attempt(itemSheet!.spec, row, (t) => insertItem(t, actor, readItem(row.values)))))
+				if (!(await attempt(itemSheet!.spec, row, async (t) => addItem(t, row))))
 					failedCodes.add(String(row.values.code));
 
 			const partnerSheet = rowsOf('거래처');
@@ -142,13 +152,12 @@ export async function importWorkbook(
 				return item;
 			};
 
-			const unitSheet = rowsOf('단위환산');
+			const unitSheet = rowsOf('품목별 단위환산');
 			for (const row of unitSheet?.rows ?? [])
 				await attempt(unitSheet!.spec, row, async (t) => {
-					const { values } = row;
-					const item = known(values.item_code, 'item_code');
-					const { unit, factor } = readUnit(values, item?.unit);
-					if (item) await insertRow(t, actor, item_units, { item_id: item.id, unit, factor });
+					const item = known(row.values.item_code, 'item_code');
+					const line = readItemUnit({ ...row.values, item_id: item?.id ?? 1 });
+					if (item) await storeItemUnit(t, actor, line);
 				});
 
 			const bomSheet = rowsOf('BOM');

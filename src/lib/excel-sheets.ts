@@ -17,13 +17,16 @@ export type SheetColumn = {
 	field: string;
 	header: string;
 	required?: boolean;
+	/** 나중에 더한 열. 없어도 옛 양식을 그대로 읽는다. */
+	optional?: boolean;
 	choices?: readonly Choice[];
 	/** 빈칸일 때 쓰는 값 */
 	empty?: string;
 	example: string;
 	note?: string;
 };
-export type SheetSpec = { name: string; screen: ScreenId; columns: SheetColumn[] };
+/** aliases는 전에 쓰던 시트 이름이다. */
+export type SheetSpec = { name: string; aliases?: string[]; screen: ScreenId; columns: SheetColumn[] };
 
 const remark: SheetColumn = { field: 'remark', header: '비고', example: '' };
 
@@ -39,6 +42,7 @@ export const SHEETS: SheetSpec[] = [
 			{ field: 'unit', header: '재고 단위', required: true, example: 'EA' },
 			{ field: 'procurement', header: '조달구분', required: true, choices: PROCUREMENT, example: '생산' },
 			{ field: 'issue_method', header: '자재 사용 방식', choices: ISSUE_METHOD, example: '공정별 지정', note: '조달구분이 생산일 때 필수' },
+			{ field: 'standard_routing_id', header: '표준공정', optional: true, example: '', note: '표준공정등록의 별칭. 구매 품목은 비움' },
 			{ field: 'allow_negative', header: '마이너스 재고', choices: ALLOW, empty: 'false', example: '허용 안 함' },
 			{ field: 'inspect_in', header: '수입검사', choices: TARGET, empty: 'false', example: '대상 아님' },
 			{ field: 'inspect_final', header: '최종검사', choices: TARGET, empty: 'false', example: '대상' },
@@ -52,8 +56,9 @@ export const SHEETS: SheetSpec[] = [
 		]
 	},
 	{
-		name: '단위환산',
-		screen: 'items',
+		name: '품목별 단위환산',
+		aliases: ['단위환산'],
+		screen: 'item-units',
 		columns: [
 			{ field: 'item_code', header: '품목코드', required: true, example: 'SM-306' },
 			{ field: 'unit', header: '단위', required: true, example: 'BOX' },

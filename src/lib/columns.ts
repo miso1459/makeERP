@@ -89,10 +89,26 @@ export const LIST_COLUMNS = {
 		{ field: 'unit', header: '단위', width: 80, align: 'center' },
 		{ field: 'procurement', header: '조달구분', width: 105, align: 'center', choices: PROCUREMENT },
 		{ field: 'issue_method', header: '자재 사용 방식', width: 135, align: 'center', choices: ISSUE_METHOD },
+		{ field: 'standard_routing_name', header: '표준공정', width: 130 },
 		{ field: 'allow_negative', header: '마이너스 재고', width: 130, align: 'center', choices: ALLOW },
 		{ field: 'lot_mode', header: '로트 관리', width: 105, align: 'center', choices: LOT_MODE },
 		{ field: 'safety_stock', header: '안전재고', width: 105, type: 'number' },
 		activeCol,
+		remarkCol
+	],
+	'unit-conversions': [
+		{ field: 'unit', header: '단위', width: 110, align: 'center' },
+		{ field: 'factor', header: '환산값', width: 120, type: 'number' },
+		{ field: 'base_unit', header: '재고 단위', width: 110, align: 'center' },
+		{ field: 'item_count', header: '적용 품목 수', width: 130, type: 'number' },
+		remarkCol
+	],
+	'item-units': [
+		{ field: 'item_code', header: '품목코드', width: 130 },
+		{ field: 'item_name', header: '품목명', width: 220 },
+		{ field: 'unit', header: '단위', width: 110, align: 'center' },
+		{ field: 'factor', header: '환산값', width: 120, type: 'number' },
+		{ field: 'base_unit', header: '재고 단위', width: 110, align: 'center' },
 		remarkCol
 	],
 	partners: [
@@ -148,6 +164,15 @@ export const LIST_COLUMNS = {
 		{ field: 'process_code', header: '공정코드', width: 110 },
 		{ field: 'process_name', header: '공정명', width: 160 },
 		{ field: 'inspect', header: '공정검사', width: 105, align: 'center', choices: TARGET },
+		remarkCol
+	],
+	'standard-routings': [
+		{ field: 'standard_name', header: '별칭', width: 160 },
+		{ field: 'seq', header: '순서', width: 80, type: 'number' },
+		{ field: 'process_code', header: '공정코드', width: 110 },
+		{ field: 'process_name', header: '공정명', width: 160 },
+		{ field: 'inspect', header: '공정검사', width: 105, align: 'center', choices: TARGET },
+		activeCol,
 		remarkCol
 	],
 	bom: [

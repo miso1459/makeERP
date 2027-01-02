@@ -4,6 +4,7 @@ import { fromQty, toQty } from '../../qty.ts';
 import { auditOf, confirmedOf } from '../audit.ts';
 import type { Reader } from '../db/index.ts';
 import { AppError } from '../errors.ts';
+import { factorsOf } from '../master/units.ts';
 import { stepStates, partsFor } from './production.ts';
 import { priceSql } from './pricing.ts';
 import { listPending } from './quality.ts';
@@ -219,15 +220,21 @@ export async function listSources(reader: Reader, kind: DocKindId, f: Filter): P
 	}
 }
 
-/** 품목을 고르면 채울 그날의 단가 */
-export async function pricesOn(reader: Reader, kind: DocKindId, partner: number, items: number[], date: string) {
+/** 품목과 단위마다 그날의 단가와, 쓸 수 있는 단위. 준 차례대로 돌려준다. */
+export async function pricesOn(reader: Reader, kind: DocKindId, partner: number | null, rows: { item_id: number; unit: string }[], date: string, price: boolean) {
 	const direction = docKind(kind).price;
-	if (!direction || items.length === 0) return {};
-	const rows = await run<{ id: number; price: string | null }>(
-		reader,
-		sql`select i.id::int as id, ${priceSql(partner, sql`i.id`, sql`i.unit`, direction, date)} as price from items i where i.id in ${items}`
-	);
-	return Object.fromEntries(rows.map((r) => [r.id, r.price]));
+	if (!direction || rows.length === 0) return [];
+	const list = await run<{ id: number; unit: string }>(reader, sql`select id::int as id, unit from items where id in ${rows.map((r) => r.item_id)}`);
+	const units = await factorsOf(reader, list);
+	const prices = new Map<string, string | null>();
+	if (price && partner)
+		for (const r of await run<{ key: string; price: string | null }>(
+			reader,
+			sql`select w.item_id || '/' || w.unit as key, ${priceSql(partner, sql`w.item_id`, sql`w.unit`, direction, date)} as price
+				from jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) w(item_id bigint, unit text)`
+		))
+			prices.set(r.key, r.price);
+	return rows.map((r) => ({ price: prices.get(`${r.item_id}/${r.unit}`) ?? null, units: [...(units.get(r.item_id)?.keys() ?? [])] }));
 }
 
 /** 이 실적으로 차감할 부품과, 자재 창고에서 고를 수 있는 로트 */

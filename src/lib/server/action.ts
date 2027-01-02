@@ -31,6 +31,13 @@ export function screenAction<R>(
 	};
 }
 
+/** notes에 알릴 내용을 모으는 저장 함수의 결과를 화면에 맞게 바꾼다. */
+export async function noted<T>(work: (notes: string[]) => Promise<T>): Promise<{ id: T; note: string }> {
+	const notes: string[] = [];
+	const id = await work(notes);
+	return { id, note: notes.join(' ') };
+}
+
 function parseJson(text: unknown): Record<string, unknown> {
 	try {
 		const value = JSON.parse(String(text));

@@ -104,10 +104,10 @@ describe('엑셀', () => {
 	it('한 파일의 품목으로 BOM까지 저장하고 소수가 그대로다', async () => {
 		const file = await book({
 			품목: [item('X-1', { 조달구분: '생산', '자재 사용 방식': '최초 공정' }), item('X-2', { 안전재고: 0.1 })],
-			단위환산: [{ 품목코드: 'X-2', 단위: 'BOX', 환산값: 12 }],
+			'품목별 단위환산': [{ 품목코드: 'X-2', 단위: 'BOX', 환산값: 12 }],
 			BOM: [{ 생산품코드: 'X-1', 부품코드: 'X-2', 소요량: 0.3, '로스율(%)': 1.5, 사용시작일: '2027-01-01' }]
 		});
-		expect(await importWorkbook(actor, file, () => true)).toEqual({ errors: [], counts: { 품목: 2, 단위환산: 1, BOM: 1 } });
+		expect(await importWorkbook(actor, file, () => true)).toEqual({ errors: [], counts: { 품목: 2, '품목별 단위환산': 1, BOM: 1 } });
 		const [bom] = await listBom(db(), await idOf('items', 'X-1'));
 		expect(bom).toMatchObject({ qty: '0.3', loss_pct: '1.5', real_qty: '0.3045' });
 	});
