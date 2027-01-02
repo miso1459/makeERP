@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { ACTIVE, CATEGORY, ISSUE_METHOD, LIST_COLUMNS, LOT_DATE, LOT_MODE, PROCUREMENT } from '#lib/columns.ts';
+	import AuditCell, { type Audit } from '#lib/components/AuditCell.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import MasterScreen from '#lib/components/MasterScreen.svelte';
 	import { X } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	type Unit = { id: number | null; unit: string; factor: string };
+	type Unit = { id: number | null; unit: string; factor: string; audit: Audit | null };
 	const blank = () => ({
 		id: null as number | null,
 		version: 1,
@@ -61,9 +62,9 @@
 		{ field: 'category', label: '품목구분', choices: CATEGORY },
 		{ field: 'is_active', label: '사용여부', choices: ACTIVE }
 	]}
-	copyable={(item) => ({ ...item, code: '', units: item.units.map((u) => ({ ...u, id: null })) })}
+	copyable={(item) => ({ ...item, code: '', units: item.units.map((u) => ({ ...u, id: null, audit: null })) })}
 	rowAction={{
-		add: (item) => item.units.push({ id: null, unit: '', factor: '' }),
+		add: (item) => item.units.push({ id: null, unit: '', factor: '', audit: null }),
 		remove: (item) => item.units.pop()
 	}}
 >
@@ -126,6 +127,7 @@
 							<span>=</span>
 							<input class="field text-right" aria-label="환산값" placeholder="100" inputmode="decimal" disabled={locked} bind:value={unit.factor} />
 							<span class="whitespace-nowrap">{item.unit}</span>
+							{#if unit.audit}<AuditCell audit={unit.audit} />{/if}
 							<button type="button" class="btn" aria-label="단위 삭제" disabled={locked} onclick={() => item.units.splice(i, 1)}><X size={14} /></button>
 						</div>
 					{/each}

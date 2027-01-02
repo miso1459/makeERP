@@ -304,6 +304,11 @@
 		{ field: 'done_qty', header: kind === 'production_order' ? '차감 수량' : '보낸 수량', width: 110, type: 'number' },
 		...(data.access.price && kind === 'subcontract_order' ? [{ field: 'price', header: '유상 단가', width: 110, type: 'number' } as Col] : [])
 	]);
+	/** 공정과 자재는 전표를 확정할 때 프로그램이 만들고 고치지 않는다. */
+	const made = (row: GridRow) => {
+		const { confirmed_name: name, confirmed_at: at } = head!;
+		return { ...row, audit: at && { created_name: name, created_at: at, modified_name: name, modified_at: at } };
+	};
 	const STEPS: Col[] = [
 		{ field: 'seq', header: '순서', width: 70, type: 'number' },
 		{ field: 'name', header: '공정', width: 130 },
@@ -439,6 +444,7 @@
 	</div>
 	<Grid
 		label="{def.name} 품목"
+		audit
 		rows={lines.rows}
 		{columns}
 		rowKey="key"
@@ -487,9 +493,9 @@
 	{#if data.detail && data.detail.parts.length > 0}
 		<h2 class="font-semibold">{kind === 'production_order' ? '공정과 자재' : '사급대상'}</h2>
 		{#if data.detail.steps.length > 0}
-			<Grid label="공정" rows={data.detail.steps} columns={STEPS} height={150} filter={false} />
+			<Grid label="공정" audit rows={data.detail.steps.map(made)} columns={STEPS} height={150} filter={false} />
 		{/if}
-		<Grid label={kind === 'production_order' ? '자재' : '사급대상'} rows={data.detail.parts} columns={PARTS} height={220} filter={false} />
+		<Grid label={kind === 'production_order' ? '자재' : '사급대상'} audit rows={data.detail.parts.map(made)} columns={PARTS} height={220} filter={false} />
 	{/if}
 </Screen>
 {#if filter !== undefined}

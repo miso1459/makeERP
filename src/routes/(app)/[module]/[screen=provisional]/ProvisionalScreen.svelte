@@ -65,6 +65,7 @@
 	<SearchBar bind:keyword placeholder="업체, 품목, 전표번호로 찾기" excel={false} />
 	<Grid
 		label="가단가 목록"
+		audit
 		rows={shown}
 		columns={COLUMNS}
 		rowKey="key"

@@ -1,6 +1,6 @@
 import { asc, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import type { Actor } from '../audit.ts';
+import { auditOf, type Actor } from '../audit.ts';
 import { lockRow, save } from '../crud.ts';
 import type { Reader } from '../db/index.ts';
 import { item_processes, items, processes } from '../db/schema.ts';
@@ -22,7 +22,8 @@ export const listRouting = (reader: Reader, itemId?: number) =>
 			process_code: processes.code,
 			process_name: processes.name,
 			inspect: item_processes.inspect,
-			remark: item_processes.remark
+			remark: item_processes.remark,
+			audit: auditOf('item_processes')
 		})
 		.from(item_processes)
 		.innerJoin(items, eq(items.id, item_processes.item_id))

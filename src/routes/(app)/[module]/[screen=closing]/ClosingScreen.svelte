@@ -127,7 +127,7 @@
 				<label class="ml-auto flex items-center gap-2">비고<input class="field w-60!" disabled={!data.writable} bind:value={form.value.remark} /></label>
 			{:else if data.closing!.remark}<span class="note">{data.closing!.remark}</span>{/if}
 		</section>
-		<Grid label="마감 내용" {rows} columns={LINES} height={320} filter={false} oncheck={data.partner && data.writable ? check : undefined} />
+		<Grid label="마감 내용" audit {rows} columns={LINES} height={320} filter={false} oncheck={data.partner && data.writable ? check : undefined} />
 		{#if data.partner}<p class="note">체크를 뺀 줄은 다음 마감에 다시 나옵니다. 가단가인 줄은 진단가로 바꾼 뒤 넣을 수 있습니다.</p>{/if}
 	{/if}
 </Screen>

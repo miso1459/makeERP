@@ -175,6 +175,7 @@
 	</div>
 	<Grid
 		label="지급 자재"
+		audit
 		rows={lines.rows}
 		columns={LINES}
 		rowKey="key"

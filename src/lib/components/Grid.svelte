@@ -6,6 +6,8 @@
 	import { renderComponent, SvGrid, type GridColumns } from '@svgrid/grid';
 	import { labelOf, type Col } from '#lib/columns.ts';
 	import { gridText } from '#lib/grid-locale.ts';
+	import AuditCell, { type Audit } from './AuditCell.svelte';
+	import AuditHead from './AuditHead.svelte';
 	import Badge from './Badge.svelte';
 	import CheckCell from './CheckCell.svelte';
 	import CheckHead from './CheckHead.svelte';
@@ -21,6 +23,7 @@
 		height = 320,
 		filter = true,
 		paged = false,
+		audit = false,
 		label,
 		empty = '표시할 데이터가 없습니다.'
 	}: {
@@ -37,6 +40,8 @@
 		height?: number | string;
 		filter?: boolean;
 		paged?: boolean;
+		/** 줄마다 등록·수정 정보를 보여 주는 첫 열. 행의 audit을 쓴다. */
+		audit?: boolean;
 		label: string;
 		empty?: string;
 	} = $props();
@@ -74,8 +79,22 @@
 	type Shown = { __key: string; [field: string]: unknown };
 	const original = (row: Shown) => source.get(row.__key) ?? {};
 
-	const gridColumns: GridColumns<Shown> = $derived(
-		columns.map((col) => ({
+	/** 너비 40은 그리드가 허용하는 최소다. */
+	const auditColumn: GridColumns<Shown>[number] = {
+		field: '__audit',
+		width: 40,
+		align: 'center',
+		sortable: false,
+		editable: false,
+		header: () => renderComponent(AuditHead, {}),
+		cell: (ctx) => {
+			const value = original(ctx.row.original).audit as Audit | null | undefined;
+			return value ? renderComponent(AuditCell, { audit: value }) : '';
+		}
+	};
+	const gridColumns: GridColumns<Shown> = $derived([
+		...(audit ? [auditColumn] : []),
+		...columns.map((col): GridColumns<Shown>[number] => ({
 			field: col.field,
 			header: col.required ? `${col.header} *` : col.header,
 			width: col.width ?? 120,
@@ -113,7 +132,7 @@
 				cellClass: (ctx) => (canEdit(col, original(ctx.row.original)) ? 'cell-edit' : '')
 			})
 		}))
-	);
+	]);
 
 	function edited(event: { columnId: string; newValue: unknown; row: Shown }) {
 		const col = columns.find((c) => c.field === event.columnId);
@@ -183,6 +202,10 @@
 	/* 체크 열은 정렬할 일이 없어 제목의 단추를 감추고 전체선택만 둔다. */
 	.erp-grid :global(.sv-grid-header-custom ~ .sv-grid-col-menu-btn) {
 		display: none;
+	}
+	/* 제목에는 너비를 바꾸는 손잡이 자리가 있어, 아래 단추와 가운데를 맞춘다. */
+	.erp-grid :global(.audit-head) {
+		margin-left: 11px;
 	}
 	.erp-grid :global(td.cell-edit) {
 		background: color-mix(in oklab, var(--info-bg) 35%, var(--bg));

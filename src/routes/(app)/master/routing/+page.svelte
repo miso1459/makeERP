@@ -67,6 +67,7 @@
 		<p class="note">조달구분 {labelOf(PROCUREMENT, data.item.procurement)}. 공정이 없으면 생산할 때 "생성공정" 하나가 있는 것으로 봅니다.</p>
 		<Grid
 			label="공정 순서"
+			audit
 			rows={form.lines.rows}
 			{columns}
 			rowKey="key"

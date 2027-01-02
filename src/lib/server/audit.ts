@@ -1,8 +1,17 @@
+import { sql } from 'drizzle-orm';
 import { audit_log } from './db/schema.ts';
 import type { Tx } from './db/index.ts';
 
 /** 저장하는 사람. 명령으로 실행하면 userId가 없다. */
 export type Actor = { userId: number | null; source: 'web' | 'cli' };
+
+/** 줄의 등록·수정 정보(AuditCell). 이름을 찾는 하위 조회와 열이 섞이지 않게 표 이름이나 별칭을 늘 붙인다. */
+export const auditOf = (table: string) => {
+	const t = sql.identifier(table);
+	return sql<Audit>`json_build_object('created_name', (select u.name from users u where u.id = ${t}.created_by), 'created_at', ${t}.created_at,
+		'modified_name', (select u.name from users u where u.id = ${t}.modified_by), 'modified_at', ${t}.modified_at)`;
+};
+type Audit = { created_name: string | null; created_at: string; modified_name: string | null; modified_at: string };
 
 type Values = Record<string, unknown>;
 

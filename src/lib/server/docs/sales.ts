@@ -84,7 +84,7 @@ export const shipment: Handler = {
 			const qty = fromQty(divide(passed * 10n ** 6n, toQty(line.factor)));
 			await tx
 				.update(doc_lines)
-				.set({ qty, base_qty: fromQty(passed), amount: line.price === null ? null : amountOf(qty, line.price) })
+				.set({ qty, base_qty: fromQty(passed), amount: line.price === null ? null : amountOf(qty, line.price), modified_by: c.actor.userId, modified_at: sql`now()` })
 				.where(eq(doc_lines.id, line.id));
 		}
 		return [

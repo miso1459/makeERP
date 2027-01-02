@@ -1,0 +1,102 @@
+import { asc, sql } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { DocKindId } from '../../src/lib/doc-kinds.ts';
+import type { Audit } from '../../src/lib/components/AuditCell.svelte';
+import { auditOf } from '../../src/lib/server/audit.ts';
+import { db } from '../../src/lib/server/db/index.ts';
+import { allowed_networks } from '../../src/lib/server/db/schema.ts';
+import { listCandidates, listClosingLines, saveClosing } from '../../src/lib/server/docs/closing.ts';
+import { saveDoc, type Who } from '../../src/lib/server/docs/core.ts';
+import { listProvisional } from '../../src/lib/server/docs/pricing.ts';
+import { listBom } from '../../src/lib/server/master/bom.ts';
+import { listItems } from '../../src/lib/server/master/items.ts';
+import { listPartLines } from '../../src/lib/server/master/part-lists.ts';
+import { listRouting } from '../../src/lib/server/master/routing.ts';
+import { actor, confirm, doc, id, load, makeItem, read, start, who } from './docs.ts';
+
+let w2: number, wood: number, shop: number, defect: number, kim: Who;
+beforeAll(async () => {
+	await start();
+	[w2, wood, shop, defect] = await Promise.all(['WH-02', 'S-001', 'C-001', 'D01'].map(id));
+	const [row] = (await db().execute(
+		sql`insert into users (google_sub, email, name, status) values ('kim', 'kim@example.com', '김신입', 'active') returning id::int as id`
+	)) as unknown as { id: number }[];
+	kim = { ...who, actor: { userId: row.id, source: 'web' } };
+});
+const auto = (kind: DocKindId, on: boolean) =>
+	db().execute(sql`update settings set auto_confirm = auto_confirm || ${JSON.stringify({ [kind]: on })}::jsonb`);
+const ME = '테스트 관리자';
+type Line = Record<string, unknown> & { id: number; audit: Audit };
+const linesOf = async (kind: DocKindId, docId: number) => (await read(kind, docId)).lines as Line[];
+const names = (lines: Line[]) => lines.map(({ audit: a }) => [a.created_name, a.modified_name, a.modified_at === a.created_at]);
+
+describe('전표 줄의 등록·수정 정보', () => {
+	const draft = async (code: string) => {
+		const item = await makeItem(code);
+		const rows = [{ item_id: item, qty: '10', price: '100' }, { item_id: item, qty: '20', price: '200' }];
+		const { id: docId } = await saveDoc(who, 'purchase_order', { doc_date: '2027-01-02', partner_id: wood, lines: rows });
+		return { item, docId, before: await linesOf('purchase_order', docId) };
+	};
+	const store = async (by: Who, docId: number, lines: Record<string, unknown>[]) => {
+		const { head } = await read('purchase_order', docId);
+		await saveDoc(by, 'purchase_order', { ...head, lines });
+		return linesOf('purchase_order', docId);
+	};
+	beforeAll(() => auto('purchase_order', false));
+
+	it('고친 줄만 수정자가 바뀌고 등록자는 그대로다', async () => {
+		const { docId, before } = await draft('AUDIT-A');
+		expect(names(before)).toEqual([[ME, ME, true], [ME, ME, true]]);
+		const after = await store(kim, docId, [before[0], { ...before[1], qty: '21' }]);
+		expect(names(after)).toEqual([[ME, ME, true], [ME, '김신입', false]]);
+		const made = (lines: Line[]) => lines.map((l) => new Date(l.audit.created_at).getTime());
+		expect(made(after)).toEqual(made(before));
+		// 차례를 바꾸고 수량의 표기만 다르게 보내면 수정이 아니다.
+		expect(names(await store(kim, docId, [after[1], { ...after[0], qty: '10.000000' }]))).toEqual([[ME, '김신입', false], [ME, ME, true]]);
+	});
+	it('지우고 더한 줄, 다른 전표의 번호, 두 번 보낸 번호는 새 줄이다', async () => {
+		const { docId, before } = await draft('AUDIT-B');
+		const other = await draft('AUDIT-C');
+		const [first] = before;
+		const after = await store(kim, docId, [first, { ...first }, { ...first, id: other.before[0].id }, { ...first, id: null }]);
+		expect(names(after)).toEqual([[ME, ME, true], ...Array(3).fill(['김신입', '김신입', true])]);
+		expect(names(await linesOf('purchase_order', other.docId))).toEqual([[ME, ME, true], [ME, ME, true]]);
+	});
+	it('단가를 볼 수 없는 사람이 고쳐도 같은 품목의 다른 줄은 그대로다', async () => {
+		const { docId, before } = await draft('AUDIT-D');
+		const blind = { ...kim, access: { ...kim.access, price: false } };
+		const after = await store(blind, docId, [{ ...before[0], qty: '11', price: undefined }, { ...before[1], price: undefined }]);
+		expect(after.map((l) => l.price)).toEqual(['100', '200']);
+		expect(names(after)).toEqual([[ME, '김신입', false], [ME, ME, true]]);
+	});
+	it('확정과 마감은 수정이 아니고, 일부만 합격한 출고는 수정이다', async () => {
+		const item = await makeItem('AUDIT-E', { inspect_ship: true });
+		await doc('stock_adjust', { doc_date: '2027-01-03', warehouse_id: w2 }, [{ item_id: item, qty: '10', reason: '시험' }]);
+		const order = await doc('sales_order', { doc_date: '2027-01-02', partner_id: shop }, [{ item_id: item, qty: '5', price: '100' }, { item_id: item, qty: '4', price: '100' }]);
+		const sh = await doc('shipment', { doc_date: '2027-01-04', partner_id: shop, warehouse_id: w2 }, await load('shipment', (r) => r.source_no === order.no));
+		const waiting = await load('inspection', (r) => r.item_id === item);
+		await doc('inspection', { doc_date: '2027-01-04' }, waiting.map((r, i) => ({ ...r, qty: i ? r.left_qty : '3', bad_qty: i ? '0' : '2', defect_type_id: defect })));
+		await confirm(sh.id);
+		const lines = await linesOf('shipment', sh.id);
+		expect(lines.map((l) => [l.qty, l.audit.modified_at === l.audit.created_at]).sort()).toEqual([['3', false], ['4', true]]);
+
+		const picked = (await listCandidates(db(), 'sales', shop, '2027-01-01')).filter((l) => l.no === sh.no);
+		const closing = await saveClosing(actor, 'sales', { partner_id: shop, month: '2027-01', remark: '', lines: picked.map((l) => l.id) });
+		const stamp = (l: { id: number; audit: unknown }) => [l.id, l.audit];
+		expect((await listClosingLines(db(), closing)).map(stamp)).toEqual(picked.map(stamp));
+	});
+});
+
+it('기준정보와 시스템의 줄도 등록·수정 정보를 준다', async () => {
+	await db().insert(allowed_networks).values({ name: '공장', cidr: '192.0.2.0/24', created_by: actor.userId, modified_by: kim.actor.userId });
+	await doc('purchase_order', { doc_date: '2027-01-02', partner_id: wood }, [{ item_id: await makeItem('AUDIT-F'), qty: '1', price: '10', price_kind: 'provisional' }]);
+	const lists = [
+		await listBom(db()), await listRouting(db()), await listPartLines(db()), (await listItems(db())).flatMap((i) => i.units), await listProvisional(db(), 'purchase'),
+		await db().select({ audit: auditOf('allowed_networks') }).from(allowed_networks).orderBy(asc(allowed_networks.id))
+	];
+	for (const [i, rows] of lists.entries()) {
+		expect(rows.length, `${i}번째 목록`).toBeGreaterThan(0);
+		for (const { audit } of rows as { audit: Audit }[]) expect(audit.created_at).toMatch(/^\d{4}-\d\d-\d\dT/);
+	}
+	expect(lists.at(-1)).toMatchObject([{ audit: { created_name: ME, modified_name: '김신입' } }]);
+});

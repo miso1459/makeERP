@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { labelOf, CLOSING_KIND } from '../../columns.ts';
-import { audit, type Actor } from '../audit.ts';
+import { audit, auditOf, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save } from '../crud.ts';
 import type { Reader } from '../db/index.ts';
 import { closings, doc_lines, partners } from '../db/schema.ts';
@@ -45,12 +45,13 @@ export type ClosingLine = {
 	price_kind: string | null;
 	/** 빼는 줄은 음수 */
 	amount: string;
+	audit: object;
 };
 
 const selectLines = (where: ReturnType<typeof sql>) => sql`
 	select l.id::int as id, d.id::int as doc_id, d.kind, d.no, d.doc_date::text as doc_date, d.partner_id::int as partner_id,
 		i.code as item_code, i.name as item_name, l.unit, trim_scale(l.qty)::text as qty, trim_scale(l.price)::text as price, l.price_kind,
-		(l.amount * case when d.kind in ('purchase_return', 'supply_issue', 'sales_return') then -1 else 1 end)::text as amount
+		(l.amount * case when d.kind in ('purchase_return', 'supply_issue', 'sales_return') then -1 else 1 end)::text as amount, ${auditOf('l')} as audit
 	from doc_lines l join docs d on d.id = l.doc_id join items i on i.id = l.item_id
 	where ${where} order by d.doc_date, d.no, l.seq`;
 

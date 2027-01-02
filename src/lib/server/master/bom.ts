@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { SUPPLY, values } from '../../columns.ts';
-import type { Actor } from '../audit.ts';
+import { auditOf, type Actor } from '../audit.ts';
 import { lockRow, save } from '../crud.ts';
 import type { Reader, Tx } from '../db/index.ts';
 import { bom_lines, item_processes, items, processes } from '../db/schema.ts';
@@ -37,7 +37,8 @@ export const listBom = (reader: Reader, parentId?: number) =>
 			start_date: bom_lines.start_date,
 			end_date: bom_lines.end_date,
 			is_active: bom_lines.is_active,
-			remark: bom_lines.remark
+			remark: bom_lines.remark,
+			audit: auditOf('bom_lines')
 		})
 		.from(bom_lines)
 		.innerJoin(items, eq(items.id, bom_lines.parent_id))

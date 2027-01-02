@@ -46,6 +46,11 @@
 		if (confirm(`${last.month} 마감을 취소할까요? 그달의 재고를 다시 바꿀 수 있게 됩니다.`))
 			await form.run('cancel', last, `${last.month} 마감을 취소했습니다.`);
 	}
+	/** 월말 수량은 마감할 때 한꺼번에 저장하고 고치지 않는다. */
+	const audit = $derived.by(() => {
+		const { closed_by: name, closed_at: at } = data.closing ?? {};
+		return at ? { created_name: name, created_at: at, modified_name: name, modified_at: at } : null;
+	});
 </script>
 
 <Screen id="stock-closing" notice={form.notice} busy={form.busy} query={() => invalidateAll()}>
@@ -68,6 +73,6 @@
 	{#if data.closing}
 		<h2 class="font-semibold">{data.closing.month} 월말 수량 <span class="note font-normal">마감할 때 저장한 수량입니다.</span></h2>
 		<SearchBar bind:keyword placeholder="품목, 창고, 로트번호로 찾기" />
-		<Grid label="월말 수량" rows={shown} columns={MONTH_END} height={380} filter={false} paged empty="재고가 없습니다." />
+		<Grid label="월말 수량" audit rows={shown.map((r) => ({ ...r, audit }))} columns={MONTH_END} height={380} filter={false} paged empty="재고가 없습니다." />
 	{/if}
 </Screen>

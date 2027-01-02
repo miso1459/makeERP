@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { docKind, isAuto, type DocKindId } from '../../doc-kinds.ts';
 import { fromQty, timesFactor, amountOf, toQty } from '../../qty.ts';
 import { DISPOSAL, PRICE_KIND, SUPPLY, values } from '../../columns.ts';
@@ -43,6 +43,8 @@ export type Who = { actor: Actor; access: ScreenAccess };
 function readLine(row: Record<string, unknown>) {
 	const input = new Input(row);
 	const line = {
+		/** 옛 줄과 짝지을 때만 쓴다. */
+		id: input.optionalId('id', '줄'),
 		item_id: input.id('item_id', '품목'),
 		qty: input.decimal('qty', '수량'),
 		bad_qty: input.optionalDecimal('bad_qty', '불량'),
@@ -148,6 +150,13 @@ export async function storeDoc(tx: Tx, who: Who, kind: DocKindId, data: Record<s
 		if (source && !line.part_id) line.item_id = source.line.item_id;
 	}
 	const old = before ? await linesOf(tx, before.id) : [];
+	/** 줄마다 고치기 전의 줄. 이 전표에 없거나 이미 짝지은 번호는 새 줄로 본다. */
+	const unpaired = new Map(old.map((l) => [l.id, l]));
+	const pairs = given.map(({ id }) => {
+		const pair = id ? unpaired.get(id) : undefined;
+		if (pair) unpaired.delete(pair.id);
+		return pair;
+	});
 	const itemMap = (await loadRefs(
 		tx,
 		items,
@@ -176,7 +185,7 @@ export async function storeDoc(tx: Tx, who: Who, kind: DocKindId, data: Record<s
 
 	const units = await tx.select().from(item_units).where(inArray(item_units.item_id, [...itemMap.keys()]));
 	const lines: LineInput[] = [];
-	for (const [i, line] of given.entries()) {
+	for (const [i, { id: _, ...line }] of given.entries()) {
 		const item = itemMap.get(line.item_id)!;
 		const source = line.source_line_id ? sources.get(line.source_line_id) : undefined;
 		const unit = def.price && line.unit ? line.unit : item.unit;
@@ -198,7 +207,7 @@ export async function storeDoc(tx: Tx, who: Who, kind: DocKindId, data: Record<s
 		});
 	}
 	const p: Prepare = { tx, actor, doc, lines, sources, items: itemMap };
-	if (def.price) await fillPrices(p, who, def.price, old);
+	if (def.price) await fillPrices(p, who, def.price, old, pairs);
 	else for (const line of lines) Object.assign(line, { price: null, price_kind: null });
 	await handlerOf(kind).prepare?.(p);
 	for (const [i, line] of lines.entries()) {
@@ -213,7 +222,7 @@ export async function storeDoc(tx: Tx, who: Who, kind: DocKindId, data: Record<s
 	await tx.delete(doc_lines).where(eq(doc_lines.doc_id, doc.id));
 	for (let i = 0; i < lines.length; i += 500)
 		await tx.insert(doc_lines).values(
-			lines.slice(i, i + 500).map((l) => ({ ...l, doc_id: doc.id, created_by: actor.userId, modified_by: actor.userId }))
+			lines.slice(i, i + 500).map((l, j) => ({ ...l, doc_id: doc.id, ...stamps(actor, l, pairs[i + j]) }))
 		);
 	await audit(tx, actor, {
 		table: 'docs',
@@ -225,6 +234,28 @@ export async function storeDoc(tx: Tx, who: Who, kind: DocKindId, data: Record<s
 	return doc;
 }
 
+/** 등록 정보는 옛 줄의 것을 이어받고, 수정 정보는 내용이 바뀐 줄만 새로 남긴다. */
+function stamps({ userId }: Actor, line: LineInput, pair: Line | undefined) {
+	if (!pair) return { created_by: userId, modified_by: userId };
+	const { created_by, created_at, modified_by, modified_at } = pair;
+	return sameLine(line, pair)
+		? { created_by, created_at, modified_by, modified_at }
+		: { created_by, created_at, modified_by: userId, modified_at: sql`now()` };
+}
+/** 줄 순서와 프로그램이 채우는 칸은 비교하지 않는다. 숫자는 10과 10.000000이 같다. */
+function sameLine(line: LineInput, pair: Line) {
+	const columns = getTableColumns(doc_lines);
+	return (Object.keys(line) as (keyof LineInput & keyof Line)[]).every((key) => {
+		if (key === 'seq' || key === 'lot_id' || key === 'system_qty') return true;
+		const text = (value: unknown) => {
+			if (value === null || value === undefined) return '';
+			if (columns[key].columnType === 'PgNumeric') return fromQty(toQty(value));
+			return typeof value === 'object' ? JSON.stringify(value) : String(value);
+		};
+		return text(line[key]) === text(pair[key]);
+	});
+}
+
 const brief = (line: Partial<Line>) =>
 	Object.fromEntries(
 		Object.entries(line).filter(
@@ -234,9 +265,9 @@ const brief = (line: Partial<Line>) =>
 	);
 
 /** 불러온 줄은 원전표의 단가를, 아니면 입력한 단가나 그날 유효한 단가를 쓴다. */
-async function fillPrices({ tx, doc, lines, sources }: Prepare, who: Who, direction: 'purchase' | 'sale', old: Line[]) {
+async function fillPrices({ tx, doc, lines, sources }: Prepare, who: Who, direction: 'purchase' | 'sale', old: Line[], pairs: (Line | undefined)[]) {
 	const { order } = docKind(doc.kind);
-	for (const line of lines) {
+	for (const [i, line] of lines.entries()) {
 		if (doc.kind === 'supply_issue') continue; // 사급출고는 prepare에서 정한다.
 		const source = line.source_line_id ? sources.get(line.source_line_id) : undefined;
 		if (source) {
@@ -246,7 +277,8 @@ async function fillPrices({ tx, doc, lines, sources }: Prepare, who: Who, direct
 		}
 		if (!who.access.price) {
 			// 단가를 볼 수 없는 사람이 보낸 단가는 쓰지 않는다.
-			const same = old.find((o) => o.item_id === line.item_id && o.unit === line.unit);
+			const match = (o: Line | undefined) => o?.item_id === line.item_id && o.unit === line.unit;
+			const same = match(pairs[i]) ? pairs[i] : old.find(match);
 			line.price = same?.price ?? null;
 			line.price_kind = same?.price_kind ?? null;
 		}

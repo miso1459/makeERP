@@ -1,7 +1,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { docKind } from '../../doc-kinds.ts';
 import { amountOf } from '../../qty.ts';
-import { audit, type Actor } from '../audit.ts';
+import { audit, auditOf, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, save, updateRow } from '../crud.ts';
 import type { Reader, Tx } from '../db/index.ts';
 import { doc_lines, docs, items, prices } from '../db/schema.ts';
@@ -109,7 +109,7 @@ export const listProvisional = (reader: Reader, direction: Direction) =>
 			trim_scale(l.price)::text as price, trim_scale(l.price)::text as new_price, l.amount::text as amount,
 			coalesce((select trim_scale(sum(c.qty))::text from doc_lines c join docs cd on cd.id = c.doc_id
 				where c.source_line_id = l.id and cd.status = 'confirmed' and cd.kind in ('receipt', 'subcontract_receipt', 'shipment')), '0') as done_qty,
-			${priceSql(sql`d.partner_id`, sql`l.item_id`, sql`l.unit`, direction, sql`(now() at time zone 'Asia/Seoul')::date`)} as today_price
+			${priceSql(sql`d.partner_id`, sql`l.item_id`, sql`l.unit`, direction, sql`(now() at time zone 'Asia/Seoul')::date`)} as today_price, ${auditOf('l')} as audit
 		from doc_lines l join docs d on d.id = l.doc_id join partners p on p.id = d.partner_id join items i on i.id = l.item_id
 		where d.status = 'confirmed' and l.price_kind = 'provisional'
 			and d.kind in ${direction === 'sale' ? ['sales_order'] : ['purchase_order', 'subcontract_order']}

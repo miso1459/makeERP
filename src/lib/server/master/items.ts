@@ -1,6 +1,6 @@
 import { and, asc, eq, isNotNull, or, sql } from 'drizzle-orm';
 import { CATEGORY, ISSUE_METHOD, LOT_DATE, LOT_MODE, PROCUREMENT, values } from '../../columns.ts';
-import type { Actor } from '../audit.ts';
+import { auditOf, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save, updateRow } from '../crud.ts';
 import type { Reader, Tx } from '../db/index.ts';
 import { bom_lines, doc_lines, item_processes, item_units, items, part_list_lines, part_lists, prices, stock_ledger } from '../db/schema.ts';
@@ -44,7 +44,8 @@ export async function listItems(reader: Reader) {
 			version: item_units.version,
 			item_id: item_units.item_id,
 			unit: item_units.unit,
-			factor: plain(item_units.factor)
+			factor: plain(item_units.factor),
+			audit: auditOf('item_units')
 		})
 		.from(item_units)
 		.orderBy(asc(item_units.unit));

@@ -41,6 +41,7 @@ export class LineSet {
 				...(values as Record<string, unknown>),
 				id: null,
 				version: null,
+				audit: null,
 				key: `new-${this.#next++}`,
 				state: 'new'
 			};

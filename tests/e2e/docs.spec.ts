@@ -58,6 +58,31 @@ test('발주를 확정하고 입고해 재고를 늘린다', async ({ page }) =>
 	await expect(notice(page)).toContainText('저장하고 확정했습니다.');
 	const no = (await notice(page).innerText()).split(' ')[0];
 
+	// 등록·수정 정보. 열은 아이콘만 있는 가장 좁은 너비다.
+	const grid = page.getByRole('grid', { name: '자재 발주 품목' });
+	const stamp = grid.locator('tbody').getByRole('button', { name: '등록·수정 정보' });
+	const popup = page.getByRole('dialog', { name: '등록·수정 정보' });
+	expect((await grid.getByRole('columnheader').filter({ has: page.getByRole('img', { name: '등록·수정 정보' }) }).boundingBox())!.width).toBeLessThanOrEqual(41);
+	await stamp.click();
+	await expect(popup).toContainText('등록자테스트 관리자');
+	await expect(popup).toContainText('수정한 적 없음');
+	await stamp.click();
+	await expect(popup).toBeHidden();
+	await stamp.click();
+	await page.keyboard.press('Escape');
+	await expect(popup).toBeHidden();
+	await stamp.click();
+	await expect(popup).toBeVisible();
+	await page.mouse.move(800, 300);
+	await page.mouse.wheel(0, -400);
+	await expect(popup).toBeHidden();
+	// 복사한 줄은 아직 저장하지 않아 정보가 없다.
+	await toolbar(page, '복사').click();
+	await expect(notice(page)).toContainText('복사했습니다');
+	await expect(grid.getByText('서랍 레일')).toBeVisible();
+	await expect(stamp).toHaveCount(0);
+	await toolbar(page, '취소').click();
+
 	await page.goto('/purchase/receipts');
 	await page.getByRole('button', { name: '발주 불러오기' }).click();
 	const picker = page.getByRole('dialog', { name: '발주 불러오기' });

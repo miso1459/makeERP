@@ -1,6 +1,6 @@
 import { asc, eq } from 'drizzle-orm';
 import { SUPPLY, values } from '../../columns.ts';
-import type { Actor } from '../audit.ts';
+import { auditOf, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save, updateRow } from '../crud.ts';
 import type { Reader } from '../db/index.ts';
 import { items, part_list_lines, part_lists, partners } from '../db/schema.ts';
@@ -53,7 +53,8 @@ export const listPartLines = (reader: Reader, partListId?: number) =>
 			supply: part_list_lines.supply,
 			start_date: part_list_lines.start_date,
 			end_date: part_list_lines.end_date,
-			remark: part_list_lines.remark
+			remark: part_list_lines.remark,
+			audit: auditOf('part_list_lines')
 		})
 		.from(part_list_lines)
 		.innerJoin(part_lists, eq(part_lists.id, part_list_lines.part_list_id))

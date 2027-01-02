@@ -2,6 +2,8 @@
 	import { untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { Plus, X } from '@lucide/svelte';
+	import AuditCell, { type Audit } from '#lib/components/AuditCell.svelte';
+	import AuditHead from '#lib/components/AuditHead.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Screen from '#lib/components/Screen.svelte';
 	import { EditForm } from '#lib/form.svelte.ts';
@@ -10,13 +12,13 @@
 
 	let { data }: PageProps = $props();
 	type Settings = Omit<PageProps['data']['settings'], 'networks'> & {
-		networks: { id: number | null; name: string; cidr: string }[];
+		networks: { id: number | null; name: string; cidr: string; audit: Audit | null }[];
 	};
 	const form = new EditForm<Settings>(untrack(() => data.settings));
 	const locked = $derived(!data.writable);
 	const allOn = $derived(AUTO_CONFIRM.every((a) => form.value.auto_confirm[a.id]));
 
-	const addNetwork = (cidr = '') => form.value.networks.push({ id: null, name: '', cidr });
+	const addNetwork = (cidr = '') => form.value.networks.push({ id: null, name: '', cidr, audit: null });
 	async function save() {
 		if ((await form.run('save', form.value, '시스템 설정을 저장했습니다.')) !== null) form.load(data.settings);
 	}
@@ -70,16 +72,17 @@
 			{/if}
 		</div>
 		<table class="w-full border-separate border-spacing-0 overflow-hidden rounded-lg border border-line">
-			<thead class="bg-panel text-left text-muted"><tr class="h-8 *:px-3"><th>이름</th><th>주소</th><th class="w-16"></th></tr></thead>
+			<thead class="bg-panel text-left text-muted"><tr class="h-8 *:px-3"><th class="w-10 text-center"><AuditHead /></th><th>이름</th><th>주소</th><th class="w-16"></th></tr></thead>
 			<tbody>
 				{#each form.value.networks as network, i (network)}
 					<tr class="h-10 *:border-t *:border-line *:px-2">
+						<td class="text-center">{#if network.audit}<AuditCell audit={network.audit} />{/if}</td>
 						<td><input class="field" aria-label="이름" placeholder="공장" disabled={locked} bind:value={network.name} /></td>
 						<td><input class="field" aria-label="주소" placeholder="192.168.10.0/24" disabled={locked} bind:value={network.cidr} /></td>
 						<td><button type="button" class="btn" aria-label="주소 삭제" disabled={locked} onclick={() => form.value.networks.splice(i, 1)}><X size={14} /></button></td>
 					</tr>
 				{:else}
-					<tr><td colspan="3" class="border-t border-line p-3 text-muted">추가로 허용한 주소가 없습니다. 행추가를 누르세요.</td></tr>
+					<tr><td colspan="4" class="border-t border-line p-3 text-muted">추가로 허용한 주소가 없습니다. 행추가를 누르세요.</td></tr>
 				{/each}
 			</tbody>
 		</table>

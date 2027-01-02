@@ -150,6 +150,7 @@
 				{/if}
 				<Grid
 					label="부품"
+					audit
 					rows={form.lines.rows}
 					{columns}
 					rowKey="key"
