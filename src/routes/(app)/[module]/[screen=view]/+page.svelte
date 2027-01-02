@@ -53,7 +53,7 @@
 		rows={shown}
 		columns={viewColumns(data.id, data.price)}
 		paged
-		height="calc(100vh - 330px)"
+		height="fill"
 		selected={selected?.id}
 		onselect={(row) => (selected = row)}
 		empty={view.empty}

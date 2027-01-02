@@ -59,7 +59,7 @@
 		<h2 class="font-semibold">{data.lot.item_name} {data.lot.lot_no}에 들어간 자재</h2>
 		<Grid label="들어간 자재" rows={rows('back')} columns={BACK} height={300} filter={false} onselect={(r) => (selected = r)} empty="이 로트에 들어간 자재나 입고 기록이 없습니다." />
 		<h2 class="font-semibold">{data.lot.item_name} {data.lot.lot_no}이 들어간 제품과 고객</h2>
-		<Grid label="들어간 제품과 고객" rows={rows('forward')} columns={FORWARD} height={240} filter={false} onselect={(r) => (selected = r)} empty="이 로트를 쓴 제품이나 출고가 없습니다." />
+		<Grid label="들어간 제품과 고객" rows={rows('forward')} columns={FORWARD} height="fill" filter={false} onselect={(r) => (selected = r)} empty="이 로트를 쓴 제품이나 출고가 없습니다." />
 		<p class="note">제조오더와 외주 발주 단위로 잇습니다. 한 오더에서 쓴 자재 로트와 만든 제품 로트는 모두 이어진 것으로 봅니다.</p>
 	{:else}
 		<p class="text-muted">품목과 로트번호를 고르세요. 로트재고조회에서 바로 넘어올 수도 있습니다.</p>

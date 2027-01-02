@@ -43,6 +43,8 @@ export const listDocs = (reader: Reader, kind: DocKindId, { from, to, price }: {
 		sql`
 		select d.id::int as id, d.no, d.doc_date::text as doc_date, ${DONE} as status, p.code as partner_code, p.name as partner_name,
 			w.name as warehouse_name, w2.name as to_warehouse_name, x.line_count, x.item_text, x.qty,
+			(select json_agg(json_build_object('unit', q.unit, 'qty', q.qty))
+				from (select unit, trim_scale(sum(qty))::text as qty from doc_lines where doc_id = d.id group by unit) q) as qty_units,
 			${def.dueDate ? sql`x.due_date` : sql`null`} as due_date, u.name as created_name, d.remark, ${auditOf('d')} as audit
 			${def.price ? money(price, sql`x.amount`, 'amount') : sql``}
 			${def.price && def.order ? money(price, sql`x.price_kind`, 'price_kind') : sql``}

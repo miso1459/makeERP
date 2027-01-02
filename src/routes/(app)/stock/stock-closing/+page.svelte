@@ -73,6 +73,6 @@
 	{#if data.closing}
 		<h2 class="font-semibold">{data.closing.month} 월말 수량 <span class="note font-normal">마감할 때 저장한 수량입니다.</span></h2>
 		<SearchBar bind:keyword placeholder="품목, 창고, 로트번호로 찾기" />
-		<Grid label="월말 수량" audit rows={shown.map((r) => ({ ...r, audit }))} columns={MONTH_END} height={380} filter={false} paged empty="재고가 없습니다." />
+		<Grid label="월말 수량" audit rows={shown.map((r) => ({ ...r, audit }))} columns={MONTH_END} height="fill" filter={false} paged empty="재고가 없습니다." />
 	{/if}
 </Screen>

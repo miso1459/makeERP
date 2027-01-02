@@ -11,6 +11,8 @@ export type Col = {
 	type?: 'text' | 'number' | 'date' | 'datetime' | 'check';
 	/** 시스템설정의 숫자 포맷으로 보이고 입력한다. 없으면 있는 그대로 보인다(소요량, 환산값, 순서). */
 	as?: NumberKind;
+	/** 그리드 하단에 합계를 보인다. 여러 행에 반복되는 값과 단가는 켜지 않는다. */
+	sum?: boolean;
 	/** 저장된 값을 화면 이름으로 바꾼다. */
 	choices?: readonly Choice[];
 	/** 그리드에서 고칠 수 있는 열. 함수면 행마다 정한다. */
@@ -76,7 +78,7 @@ export const MONTH_END: Col[] = [
 	{ field: 'state', header: '재고 상태', width: 105, align: 'center', choices: STOCK_STATE },
 	{ field: 'lot_no', header: '로트번호', width: 140 },
 	{ field: 'unit', header: '단위', width: 75, align: 'center' },
-	{ field: 'qty', header: '월말 수량', width: 115, type: 'number', as: 'qty' }
+	{ field: 'qty', header: '월말 수량', width: 115, type: 'number', as: 'qty', sum: true }
 ];
 
 const activeCol: Col = { field: 'is_active', header: '사용여부', width: 105, align: 'center', choices: ACTIVE };

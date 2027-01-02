@@ -160,7 +160,7 @@
 		rows={shown}
 		columns={batchColumns(kind)}
 		rowKey="key"
-		height="calc(100vh - 400px)"
+		height="fill"
 		filter={false}
 		onedit={data.writable ? edit : undefined}
 		oncheck={data.writable ? check : undefined}

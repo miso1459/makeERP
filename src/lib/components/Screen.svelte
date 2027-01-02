@@ -6,9 +6,6 @@
 	import type { Component, Snippet } from 'svelte';
 	import {
 		Copy,
-		CopyPlus,
-		ListMinus,
-		ListPlus,
 		Plus,
 		RotateCcw,
 		Save,
@@ -16,8 +13,7 @@
 		Trash2
 	} from '@lucide/svelte';
 	import { SCREENS, type ScreenId } from '#lib/screens.ts';
-
-	type Handler = (() => unknown) | false | 0 | '' | null | undefined;
+	import RowActions, { type Handler } from './RowActions.svelte';
 	let {
 		id,
 		title,
@@ -31,8 +27,10 @@
 		copy,
 		addRow,
 		removeRow,
+		revertRow,
 		cancel,
 		copyRow,
+		rowsOnGrid = false,
 		extra,
 		children
 	}: {
@@ -50,8 +48,12 @@
 		copy?: Handler;
 		addRow?: Handler;
 		removeRow?: Handler;
+		revertRow?: Handler;
+		/** 화면의 저장하지 않은 변경을 모두 버린다. */
 		cancel?: Handler;
 		copyRow?: Handler;
+		/** 줄 단추를 그리드 위에 따로 둔 화면 */
+		rowsOnGrid?: boolean;
 		extra?: Snippet;
 		children: Snippet;
 	} = $props();
@@ -75,7 +77,7 @@
 	</button>
 {/snippet}
 
-<div class="flex flex-col gap-3 px-6 py-3">
+<div class="screen flex min-h-full flex-col gap-3 px-6 pt-3 pb-2">
 	<div class="flex flex-wrap items-baseline gap-x-3">
 		<h1 class="border-b-2 border-accent pb-1 text-2xl font-bold text-title">{title ?? screen.name}</h1>
 		<p class="text-muted">{desc ?? screen.desc}</p>
@@ -84,13 +86,13 @@
 		{@render button('조회', Search, query)}
 		{@render button('신규', Plus, create)}
 		{@render button('저장', Save, save, 'btn-primary')}
+		{@render button('취소', RotateCcw, cancel)}
 		{@render button('삭제', Trash2, remove, 'btn-danger')}
 		{@render button('복사', Copy, copy)}
-		<span class="mx-1 h-5 w-px bg-line"></span>
-		{@render button('행추가', ListPlus, addRow)}
-		{@render button('행삭제', ListMinus, removeRow)}
-		{@render button('취소', RotateCcw, cancel)}
-		{@render button('행복사', CopyPlus, copyRow)}
+		{#if !rowsOnGrid}
+			<span class="mx-1 h-5 w-px bg-line"></span>
+			<RowActions {addRow} {removeRow} {revertRow} {copyRow} {busy} />
+		{/if}
 		<div class="ml-auto flex gap-1.5">{@render extra?.()}</div>
 	</div>
 	<div role="status" aria-live="polite">

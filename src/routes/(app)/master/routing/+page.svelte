@@ -53,8 +53,9 @@
 	query={data.item && (() => form.query(() => data.lines))}
 	save={open && form.lines.dirty && save}
 	addRow={open && (() => form.lines.add({ seq: nextSeq(form.lines.rows), process_id: '', inspect: 'false', remark: '' }))}
-	removeRow={open && form.lines.selected && (() => form.lines.remove())}
-	copyRow={open && form.lines.selected && form.lines.copy}
+	removeRow={open && form.lines.targets.length && (() => form.lines.remove())}
+	revertRow={open && form.lines.revertible && form.lines.revert}
+	copyRow={open && form.lines.targets.length && form.lines.copy}
 	cancel={form.lines.dirty && (() => form.lines.reset())}
 >
 	{#snippet extra()}<a class="btn" href="/master/routing/export" download>Excel</a>{/snippet}
@@ -69,7 +70,7 @@
 		/>
 	</div>
 	{#if data.item && routing}
-		<div class="grid gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
+		<div class="grid flex-1 gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
 			<BomTree tree={data.tree} current={data.item.id} {tagOf} onpick={(id) => move(id, data.root!.id)}>
 				오늘 쓰는 BOM입니다. 생산이나 외주 품목을 누르면 그 품목의 공정을 고칠 수 있습니다.
 			</BomTree>
@@ -95,7 +96,7 @@
 					{/if}
 				</p>
 				{#if standard}
-					<Grid label="표준공정" audit rows={data.standard} {columns} height={420} filter={false} empty="공정이 없습니다." />
+					<Grid label="표준공정" audit rows={data.standard} {columns} height="fill" filter={false} empty="공정이 없습니다." />
 				{:else}
 					<Grid
 						label="공정 순서"
@@ -103,11 +104,12 @@
 						rows={form.lines.rows}
 						{columns}
 						rowKey="key"
-						height={420}
+						height="fill"
 						filter={false}
 						selected={form.lines.selected}
 						onselect={(row) => (form.lines.selected = String(row.key))}
 						onedit={open ? form.lines.edit : undefined}
+						onrows={(keys) => (form.lines.picked = keys as string[])}
 						empty="공정이 없습니다. 행추가를 눌러 등록하세요."
 					/>
 				{/if}

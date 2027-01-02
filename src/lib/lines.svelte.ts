@@ -6,6 +6,15 @@ export class LineSet {
 	rows = $state.raw<Line[]>([]);
 	removed = $state.raw<{ id: number; version: number }[]>([]);
 	selected = $state<string | null>(null);
+	/** 순번 칸을 끌어 고른 줄들 */
+	picked = $state.raw<string[]>([]);
+	/** 행삭제, 행복사, 행취소를 할 줄: 끌어 고른 줄이 없으면 지금 줄 */
+	targets = $derived.by(() => {
+		const wanted = new Set(this.picked.length ? this.picked : [this.selected]);
+		return this.rows.filter((r) => wanted.has(r.key));
+	});
+	/** 행취소로 되돌릴 줄이 있는지 */
+	revertible = $derived(this.targets.some((r) => r.state !== null));
 	dirty = $derived(this.removed.length > 0 || this.rows.some((r) => r.state !== null));
 	#origin: Line[] = [];
 	#next = 1;
@@ -24,6 +33,7 @@ export class LineSet {
 	reset() {
 		this.rows = this.#origin;
 		this.removed = [];
+		this.picked = [];
 		if (!this.rows.some((r) => r.key === this.selected)) this.selected = null;
 	}
 
@@ -51,23 +61,37 @@ export class LineSet {
 		this.selected = rows.at(-1)?.key ?? this.selected;
 	}
 
-	remove = (key = this.selected) => {
-		const row = this.rows.find((r) => r.key === key);
-		if (!row) return;
-		if (row.id)
-			this.removed = [...this.removed, { id: row.id as number, version: row.version as number }];
-		this.rows = this.rows.filter((r) => r !== row);
+	remove = (rows: readonly Line[] = this.targets) => {
+		if (!rows.length) return;
+		const gone = new Set(rows);
+		this.removed = [
+			...this.removed,
+			...rows.filter((r) => r.id).map((r) => ({ id: r.id as number, version: r.version as number }))
+		];
+		this.rows = this.rows.filter((r) => !gone.has(r));
+		this.picked = [];
 		this.selected = null;
 	};
 
+	/** 앞 전표에서 불러온 줄은 같은 원전표를 두 번 쓰게 되므로 복사하지 않는다. */
 	copy = () => {
-		const row = this.rows.find((r) => r.key === this.selected);
-		if (row) this.add(row);
+		const rows = this.targets.filter((r) => !r.source_line_id);
+		if (rows.length) this.add(...rows);
+		this.picked = [];
+	};
+
+	/** 고른 줄만 되돌린다. 고친 줄은 불러온 값으로, 추가한 줄은 지운다. */
+	revert = () => {
+		const keys = new Set(this.targets.map((r) => r.key));
+		const origin = new Map(this.#origin.map((r) => [r.key, r]));
+		this.rows = this.rows.flatMap((r) => (!keys.has(r.key) || r.state === null ? [r] : r.state === 'new' ? [] : [origin.get(r.key)!]));
+		this.picked = [];
+		if (!this.rows.some((r) => r.key === this.selected)) this.selected = null;
 	};
 
 	/** 지금 줄을 모두 지우고 새 줄로 바꾼다. */
 	replace(list: object[]) {
-		for (const row of this.rows) this.remove(row.key);
+		this.remove(this.rows);
 		this.add(...list);
 	}
 
