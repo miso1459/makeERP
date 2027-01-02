@@ -1,5 +1,5 @@
-import { asc } from 'drizzle-orm';
-import type { Actor } from '../audit.ts';
+import { asc, getTableName } from 'drizzle-orm';
+import { auditOf, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save, updateRow } from '../crud.ts';
 import type { Reader, Tx } from '../db/index.ts';
 import { defect_types, processes } from '../db/schema.ts';
@@ -16,7 +16,8 @@ function codeTable(table: typeof processes | typeof defect_types, label: string)
 					code: table.code,
 					name: table.name,
 					is_active: table.is_active,
-					remark: table.remark
+					remark: table.remark,
+					audit: auditOf(getTableName(table))
 				})
 				.from(table)
 				.orderBy(asc(table.code)),

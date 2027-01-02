@@ -1,7 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { docKind, type DocKindId } from '../../doc-kinds.ts';
 import { fromQty, toQty } from '../../qty.ts';
-import { auditOf } from '../audit.ts';
+import { auditOf, confirmedOf } from '../audit.ts';
 import type { Reader } from '../db/index.ts';
 import { AppError } from '../errors.ts';
 import { stepStates, partsFor } from './production.ts';
@@ -41,7 +41,7 @@ export const listDocs = (reader: Reader, kind: DocKindId, { from, to, price }: {
 		sql`
 		select d.id::int as id, d.no, d.doc_date::text as doc_date, ${DONE} as status, p.code as partner_code, p.name as partner_name,
 			w.name as warehouse_name, w2.name as to_warehouse_name, x.line_count, x.item_text, x.qty,
-			${def.dueDate ? sql`x.due_date` : sql`null`} as due_date, u.name as created_name, d.remark
+			${def.dueDate ? sql`x.due_date` : sql`null`} as due_date, u.name as created_name, d.remark, ${auditOf('d')} as audit
 			${def.price ? money(price, sql`x.amount`, 'amount') : sql``}
 			${def.price && def.order ? money(price, sql`x.price_kind`, 'price_kind') : sql``}
 		from docs d left join partners p on p.id = d.partner_id left join warehouses w on w.id = d.warehouse_id
@@ -145,7 +145,7 @@ export async function listSources(reader: Reader, kind: DocKindId, f: Filter): P
 			select * from (
 				select l.id::text as key, l.id::int as source_line_id, d.no as source_no, d.doc_date::text as doc_date, l.due_date::text as due_date, d.partner_id::int as partner_id, p.code as partner_code,
 					p.name as partner_name, l.item_id::int as item_id, i.code as item_code, i.name as item_name, i.spec, i.unit as item_unit, i.lot_mode,
-					l.unit, trim_scale(l.factor)::text as factor, trim_scale(${left})::text as left_qty, trim_scale(${left})::text as qty ${priced} ${more} ${extra}
+					l.unit, trim_scale(l.factor)::text as factor, trim_scale(${left})::text as left_qty, trim_scale(${left})::text as qty, ${auditOf('l')} as audit ${priced} ${more} ${extra}
 				from doc_lines l join docs d on d.id = l.doc_id join items i on i.id = l.item_id left join partners p on p.id = d.partner_id
 				where d.kind in ${from} and d.status = 'confirmed' and not d.is_closed and d.doc_date <= ${f.date} ${mine} ${where} ${narrow}
 			) x where x.left_qty::numeric > 0 order by x.due_date nulls last, x.source_no, x.source_line_id limit ${SOURCE_LIMIT}`
@@ -169,7 +169,7 @@ export async function listSources(reader: Reader, kind: DocKindId, f: Filter): P
 				sql`
 				select * from (
 					select o.id::text as key, o.id::int as part_id, d.no as source_no, d.doc_date::text as doc_date, l.due_date::text as due_date, d.partner_id::int as partner_id, p.code as partner_code, p.name as partner_name,
-						o.item_id::int as item_id, i.code as item_code, i.name as item_name, i.spec, i.unit, i.unit as item_unit, i.lot_mode, o.supply, l.seq,
+						o.item_id::int as item_id, i.code as item_code, i.name as item_name, i.spec, i.unit, i.unit as item_unit, i.lot_mode, o.supply, l.seq, ${confirmedOf('d')} as audit,
 						trim_scale(round(o.unit_qty * l.base_qty, 6) - coalesce((select sum(c.base_qty) from doc_lines c join docs cd on cd.id = c.doc_id where c.part_id = o.id and cd.status = 'confirmed'), 0)) as left_qty
 						${f.price ? sql`, trim_scale(o.price)::text as price` : sql``}
 					from order_parts o join doc_lines l on l.id = o.line_id join docs d on d.id = l.doc_id join items i on i.id = o.item_id join partners p on p.id = d.partner_id
@@ -177,10 +177,10 @@ export async function listSources(reader: Reader, kind: DocKindId, f: Filter): P
 				) x where x.left_qty > 0 order by x.source_no, x.seq, x.item_code`
 			).then((rows) => rows.map((r) => ({ ...r, qty: r.left_qty })));
 		case 'production_result': {
-			const orders = await run<{ id: number; no: string; doc_date: string; due_date: string; item_id: number; item_code: string; item_name: string; spec: string; unit: string }>(
+			const orders = await run<{ id: number; no: string; doc_date: string; due_date: string; item_id: number; item_code: string; item_name: string; spec: string; unit: string; audit: unknown }>(
 				reader,
 				sql`
-				select l.id::int as id, d.no, d.doc_date::text as doc_date, l.due_date::text as due_date, i.id::int as item_id, i.code as item_code, i.name as item_name, i.spec, i.unit
+				select ${confirmedOf('d')} as audit, l.id::int as id, d.no, d.doc_date::text as doc_date, l.due_date::text as due_date, i.id::int as item_id, i.code as item_code, i.name as item_name, i.spec, i.unit
 				from docs d join doc_lines l on l.doc_id = d.id join items i on i.id = l.item_id
 				where d.kind = 'production_order' and d.status = 'confirmed' and not d.is_closed and d.doc_date <= ${f.date} order by l.due_date nulls last, d.no`
 			);
@@ -264,7 +264,7 @@ export const listOpenLines = (reader: Reader, kinds: DocKindId[], date: string, 
 			select l.id::int as id, d.id::int as doc_id, d.kind as doc_kind, d.no, d.doc_date::text as doc_date, l.due_date::text as due_date, p.name as partner_name,
 				i.code as item_code, i.name as item_name, l.unit, trim_scale(l.qty)::text as qty, trim_scale(round(l.qty - ${LEFT} / l.factor, 6))::text as done_qty,
 				trim_scale(round(${LEFT} / l.factor, 6)) as left_qty, trim_scale(s.ok)::text as ok,
-				case when l.due_date < ${date}::date then 'late' when l.due_date <= ${date}::date + 7 then 'soon' else 'ok' end as alert
+				case when l.due_date < ${date}::date then 'late' when l.due_date <= ${date}::date + 7 then 'soon' else 'ok' end as alert, ${auditOf('l')} as audit
 				${money(price, sql`round(${LEFT} / l.factor * l.price)::text`, 'left_amount')}
 			from doc_lines l join docs d on d.id = l.doc_id join items i on i.id = l.item_id left join partners p on p.id = d.partner_id
 			left join lateral (select coalesce(sum(qty), 0) as ok from stock where item_id = i.id and state = 'ok') s on true

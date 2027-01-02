@@ -1,3 +1,4 @@
+import type { Audit } from './components/AuditCell.svelte';
 import { PROCUREMENT, STOCK_STATE, choices, type Choice, type Col } from './columns.ts';
 import { AMOUNT_COLUMNS } from './doc-columns.ts';
 import { DOC_KINDS } from './doc-kinds.ts';
@@ -11,6 +12,8 @@ export type View = {
 	/** 기간 조건: 날짜나 마감월 */
 	period?: 'date' | 'month';
 	note?: string;
+	/** 줄이 기록 하나일 때 등록·수정 정보를 보인다. */
+	audit?: true | ((row: Record<string, unknown>) => Audit);
 	empty: string;
 };
 
@@ -22,6 +25,11 @@ const UNIT: Col = { field: 'unit', header: '단위', width: 75, align: 'center' 
 const num = (field: string, header: string, width = 100): Col => ({ field, header, width, type: 'number' });
 const day = (field: string, header: string): Col => ({ field, header, width: 115, type: 'date', align: 'center' });
 const KIND = DOC_KINDS.map((k) => ({ value: k.id, label: k.name }));
+/** 수불은 더하기만 하므로 처리한 사람과 시각이 전부다. */
+const appended = (r: Record<string, unknown>): Audit => {
+	const [name, at] = [r.created_by as string | null, r.created_at as string];
+	return { created_name: name, created_at: at, modified_name: name, modified_at: at };
+};
 const STATES = [num('ok', '가용'), num('wait', '검사대기'), num('bad', '불량'), num('hold', '출하대기')];
 
 const STOCK_ALERT = choices({ minus: ['마이너스', 'bad'], short: ['안전재고 부족', 'warn'], ok: '' });
@@ -48,6 +56,7 @@ const openLines = (partner: string, kinds: boolean): View => ({
 	],
 	search: ['no', 'partner_name', 'item_code', 'item_name'],
 	filters: [{ field: 'alert', label: '납기', choices: shown(DUE_ALERT) }],
+	audit: true,
 	empty: '남은 수량이 없습니다.'
 });
 
@@ -88,6 +97,7 @@ export const VIEWS = {
 		filters: [{ field: 'state', label: '상태', choices: STOCK_STATE }],
 		period: 'date',
 		note: '최근 2만 건까지 보입니다. 기간을 줄이면 더 정확하게 볼 수 있습니다.',
+		audit: appended,
 		empty: '이 기간에 움직인 재고가 없습니다.'
 	},
 	lots: {
@@ -138,6 +148,7 @@ export const VIEWS = {
 		],
 		search: ['no', 'item_code', 'item_name', 'step_name'],
 		filters: [{ field: 'status', label: '상태', choices: PROGRESS }],
+		audit: true,
 		empty: '확정한 제조오더가 없습니다.'
 	},
 	'purchase-amounts': {
@@ -145,6 +156,7 @@ export const VIEWS = {
 		search: ['partner_code', 'partner_name', 'no', 'item_code', 'item_name'],
 		period: 'month',
 		note: '매입 마감에 넣은 줄입니다. 외주는 유상사급과 이월 금액도 한 줄씩 나오며, 모두 더하면 매입 금액입니다.',
+		audit: true,
 		empty: '이 기간에 마감한 매입이 없습니다.'
 	},
 	'sales-amounts': {
@@ -152,6 +164,7 @@ export const VIEWS = {
 		search: ['partner_code', 'partner_name', 'no', 'item_code', 'item_name'],
 		period: 'month',
 		note: '매출 마감에 넣은 줄입니다. 모두 더하면 매출 금액입니다.',
+		audit: true,
 		empty: '이 기간에 마감한 매출이 없습니다.'
 	}
 } satisfies Record<string, View>;

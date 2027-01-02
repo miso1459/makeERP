@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { fromQty, toQty, divide, scaled } from '../../qty.ts';
+import { confirmedOf } from '../audit.ts';
 import type { Reader } from '../db/index.ts';
 import { orderLeft, stepStates } from '../docs/production.ts';
 import { LEFT_SQL } from '../docs/queries.ts';
@@ -9,7 +10,7 @@ import { Input, today } from '../input.ts';
 /** 오더와 공정별 진행률 */
 export async function listProgress(reader: Reader) {
 	const orders = (await reader.execute(sql`
-		select l.id::int as line_id, d.id::int as doc_id, d.no, d.doc_date::text as doc_date, l.due_date::text as due_date, d.is_closed, i.code as item_code, i.name as item_name, i.unit, trim_scale(l.base_qty)::text as order_qty
+		select l.id::int as line_id, d.id::int as doc_id, d.no, d.doc_date::text as doc_date, l.due_date::text as due_date, d.is_closed, i.code as item_code, i.name as item_name, i.unit, trim_scale(l.base_qty)::text as order_qty, ${confirmedOf('d')} as audit
 		from docs d join doc_lines l on l.doc_id = d.id join items i on i.id = l.item_id
 		where d.kind = 'production_order' and d.status = 'confirmed' order by d.doc_date desc, d.no desc
 	`)) as unknown as { line_id: number; is_closed: boolean; order_qty: string; due_date: string | null; [key: string]: unknown }[];

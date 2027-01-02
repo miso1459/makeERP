@@ -1,18 +1,29 @@
 import { asc, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { DocKindId } from '../../src/lib/doc-kinds.ts';
 import type { Audit } from '../../src/lib/components/AuditCell.svelte';
 import { auditOf } from '../../src/lib/server/audit.ts';
 import { db } from '../../src/lib/server/db/index.ts';
 import { allowed_networks } from '../../src/lib/server/db/schema.ts';
-import { listCandidates, listClosingLines, saveClosing } from '../../src/lib/server/docs/closing.ts';
-import { saveDoc, type Who } from '../../src/lib/server/docs/core.ts';
+import type { DocKindId } from '../../src/lib/doc-kinds.ts';
+import { VIEWS, type View, type ViewId } from '../../src/lib/views.ts';
+import { listCandidates, listClosingLines, listClosings, saveClosing } from '../../src/lib/server/docs/closing.ts';
+import { confirmDoc, saveDoc, type Who } from '../../src/lib/server/docs/core.ts';
+import { listDocs } from '../../src/lib/server/docs/queries.ts';
 import { listProvisional } from '../../src/lib/server/docs/pricing.ts';
 import { listBom } from '../../src/lib/server/master/bom.ts';
 import { listItems } from '../../src/lib/server/master/items.ts';
-import { listPartLines } from '../../src/lib/server/master/part-lists.ts';
+import { defectCodes, processCodes } from '../../src/lib/server/master/codes.ts';
+import { listPartners } from '../../src/lib/server/master/partners.ts';
+import { listPrices } from '../../src/lib/server/master/prices.ts';
+import { listWarehouses } from '../../src/lib/server/master/warehouses.ts';
+import { listPartLines, listPartLists } from '../../src/lib/server/master/part-lists.ts';
 import { listRouting } from '../../src/lib/server/master/routing.ts';
-import { actor, confirm, doc, id, load, makeItem, read, start, who } from './docs.ts';
+import { listNotices, saveNotice } from '../../src/lib/server/queries/notices.ts';
+import { readView } from '../../src/lib/server/queries/views.ts';
+import { listStockClosings, closeStock } from '../../src/lib/server/stock/closing.ts';
+import { listRoles } from '../../src/lib/server/system/roles.ts';
+import { listUsers } from '../../src/lib/server/system/users.ts';
+import { actor, confirm, doc, id, load, makeItem, read, sources, start, who } from './docs.ts';
 
 let w2: number, wood: number, shop: number, defect: number, kim: Who;
 beforeAll(async () => {
@@ -99,4 +110,72 @@ it('기준정보와 시스템의 줄도 등록·수정 정보를 준다', async 
 		for (const { audit } of rows as { audit: Audit }[]) expect(audit.created_at).toMatch(/^\d{4}-\d\d-\d\dT/);
 	}
 	expect(lists.at(-1)).toMatchObject([{ audit: { created_name: ME, modified_name: '김신입' } }]);
+});
+
+describe('목록과 조회 화면의 등록·수정 정보', () => {
+	const AT = /^\d{4}-\d\d-\d\d[T ]/;
+	const filled = (rows: unknown[], name: string) => {
+		expect(rows.length, name).toBeGreaterThan(0);
+		for (const { audit } of rows as { audit: Audit }[]) expect([audit?.created_at, audit?.modified_at], name).toEqual([expect.stringMatching(AT), expect.stringMatching(AT)]);
+	};
+	const none = (rows: unknown[], name: string) => {
+		expect(rows.length, name).toBeGreaterThan(0);
+		expect((rows as Partial<Line>[]).every((r) => !r.audit), name).toBe(true);
+	};
+	let w1: number, welder: number;
+	beforeAll(async () => {
+		[w1, welder] = await Promise.all(['WH-01', 'O-001'].map(id));
+		await auto('purchase_order', true);
+		const parts = await Promise.all(['RM-204', 'RM-205', 'SM-303', 'SM-304'].map(id));
+		await doc('stock_adjust', { doc_date: '2027-01-01', warehouse_id: w1 }, parts.map((item_id) => ({ item_id, qty: '900', reason: '시험' })));
+		const sub = await doc('subcontract_order', { doc_date: '2027-01-02', partner_id: welder }, [{ item_id: await id('SA-120'), qty: '10' }]);
+		await doc('supply_issue', { doc_date: '2027-01-03', partner_id: welder, warehouse_id: w1 }, await load('supply_issue', (r) => r.source_no === sub.no && r.item_code !== 'RM-205'));
+		const checked = await makeItem('AUDIT-G', { inspect_in: true, lot_mode: 'none' });
+		await doc('purchase_order', { doc_date: '2027-01-02', partner_id: wood }, [{ item_id: checked, qty: '9', price: '10' }]);
+		await doc('receipt', { doc_date: '2027-01-03', partner_id: wood, warehouse_id: w1 }, await load('receipt', (r) => r.item_id === checked, { qty: '4' }));
+		await doc('sales_order', { doc_date: '2027-01-02', partner_id: shop }, [{ item_id: await id('DK-100'), qty: '5', price: '100' }]);
+		await doc('production_order', { doc_date: '2027-01-02', warehouse_id: w1, to_warehouse_id: w2 }, [{ item_id: await id('DK-100'), qty: '3' }]);
+	});
+
+	it('기준정보와 전표 목록의 줄마다 있다', async () => {
+		await saveNotice(actor, { title: '공지', body: '', posted_on: '2027-01-02', until_on: null, is_pinned: false });
+		const lists = { listItems, listPartners, listWarehouses, listPrices, listPartLists, listNotices, listUsers, listRoles, processes: processCodes.list, defects: defectCodes.list };
+		for (const [name, list] of Object.entries(lists)) filled(await list(db()), name);
+		const period = { from: '2027-01-01', to: '2027-01-31', price: true };
+		for (const kind of ['purchase_order', 'production_order', 'stock_adjust'] as const) filled(await listDocs(db(), kind, period), kind);
+	});
+	it('확정도 전표의 수정이고, 오더의 공정은 확정한 사람의 것이다', async () => {
+		await auto('sales_order', false);
+		const { id: docId, no } = await doc('sales_order', { doc_date: '2027-01-02', partner_id: shop }, [{ item_id: await id('DK-100'), qty: '5', price: '100' }], false);
+		const head = async () => (await listDocs(db(), 'sales_order', { from: '2027-01-02', to: '2027-01-02', price: true })).filter((d) => d.no === no) as Line[];
+		expect(names(await head())).toEqual([[ME, ME, true]]);
+		await db().execute(sql`update docs set confirmed_by = null where id = ${docId}`);
+		await confirmDoc(kim, 'sales_order', docId, undefined);
+		expect(names(await head())).toEqual([[ME, '김신입', false]]);
+		await db().execute(sql`update docs set confirmed_by = ${kim.actor.userId} where kind = 'production_order'`);
+		expect(new Set((await sources('production_result')).map((r) => (r.audit as Audit).created_name))).toEqual(new Set(['김신입']));
+	});
+	it('불러올 원전표의 줄에는 있고 재고의 합계에는 없다', async () => {
+		for (const kind of ['receipt', 'subcontract_receipt', 'shipment', 'purchase_return', 'production_order', 'supply_issue', 'production_result', 'inspection'] as const)
+			filled(await sources(kind), kind);
+		for (const kind of ['stock_adjust', 'stock_move', 'stock_count'] as const) none(await sources(kind, { warehouse_id: w1 }), kind);
+	});
+	it('조회 화면은 한 줄이 기록 하나일 때만 있다', async () => {
+		// 입고 없이 유상 자재를 보낸 달은 차월 이월 줄이 생긴다.
+		const lines = (await listCandidates(db(), 'subcontract', welder, '2027-01-01')).map((l) => l.id);
+		await saveClosing(actor, 'subcontract', { partner_id: welder, month: '2027-01', remark: '', lines });
+		filled(await listClosings(db(), 'subcontract'), '마감한 내역');
+		const url = new URL('http://x/?from=2027-01-01&to=2027-01-31');
+		const months = new URL('http://x/?from=2027-01&to=2027-01');
+		for (const id of Object.keys(VIEWS) as ViewId[]) {
+			const view: View = VIEWS[id];
+			const { rows } = await readView(db(), id, view.period === 'month' ? months : url, true);
+			if (!view.audit) none(rows, id);
+			else if (view.audit === true) filled(rows, id);
+			else filled(rows.map((r) => ({ audit: JSON.parse(JSON.stringify((view.audit as (r: unknown) => Audit)(r))) })), id);
+			if (id === 'purchase-amounts') expect(rows.map((r) => r.doc_kind)).toContain('carry_out');
+		}
+		await closeStock(actor, { month: '2027-01' });
+		filled(await listStockClosings(db()), '마감한 달');
+	});
 });

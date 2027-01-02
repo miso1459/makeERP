@@ -156,6 +156,7 @@
 	</SearchBar>
 	<Grid
 		label="{def.batch} 대상"
+		audit
 		rows={shown}
 		columns={batchColumns(kind)}
 		rowKey="key"

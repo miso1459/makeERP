@@ -1,7 +1,7 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { FLAGS, flagsOf, type Flag, type ScreenRole } from '../../role-flags.ts';
 import { MODULES, moduleName, needsPrice, SCREENS, type ScreenId } from '../../screens.ts';
-import { audit, type Actor } from '../audit.ts';
+import { audit, auditOf, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save, updateRow } from '../crud.ts';
 import type { Reader } from '../db/index.ts';
 import { role_screens, roles, user_roles } from '../db/schema.ts';
@@ -18,6 +18,7 @@ export async function listRoles(reader: Reader) {
 			module: roles.module,
 			grade: roles.grade,
 			remark: roles.remark,
+			audit: auditOf('roles'),
 			user_count: sql<number>`(select count(*)::int from ${user_roles} where ${user_roles.role_id} = ${roles.id})`
 		})
 		.from(roles)

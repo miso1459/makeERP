@@ -50,6 +50,7 @@
 		{#if opened}
 			<Grid
 				label={title}
+				audit={rows.some((r) => r.audit)}
 				rows={shown}
 				columns={[CHECK, ...columns]}
 				rowKey="key"

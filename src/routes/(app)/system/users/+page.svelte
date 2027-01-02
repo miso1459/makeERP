@@ -103,6 +103,7 @@
 	<p class="note">새 직원이 구글 계정으로 한 번 로그인하면 "권한 대기"로 목록에 나옵니다.</p>
 	<Grid
 		label="사용자 목록"
+		audit
 		rows={shown}
 		columns={LIST_COLUMNS.users}
 		height={260}

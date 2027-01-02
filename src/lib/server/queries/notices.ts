@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, isNull, lte, or, sql } from 'drizzle-orm';
-import type { Actor } from '../audit.ts';
+import { auditOf, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save, updateRow } from '../crud.ts';
 import type { Reader } from '../db/index.ts';
 import { notices, users } from '../db/schema.ts';
@@ -14,7 +14,7 @@ const shownOn = (date: string) => and(lte(notices.posted_on, date), or(isNull(no
 export const listNotices = (reader: Reader, date = today()) =>
 	reader
 		.select({
-			...head, version: notices.version, body: notices.body, until_on: notices.until_on,
+			...head, audit: auditOf('notices'), version: notices.version, body: notices.body, until_on: notices.until_on,
 			state: sql<string>`case when ${notices.posted_on} > ${date} then 'later' when ${notices.until_on} < ${date} then 'over' else 'on' end`
 		})
 		.from(notices)

@@ -1,7 +1,7 @@
 import { and, asc, count, eq, inArray, ne, sql } from 'drizzle-orm';
 import { USER_KIND, USER_STATUS, values } from '../../columns.ts';
 import { MODULES, moduleName } from '../../screens.ts';
-import { audit, type Actor } from '../audit.ts';
+import { audit, auditOf, type Actor } from '../audit.ts';
 import { deleteRow, lockRow, save, updateRow } from '../crud.ts';
 import type { Reader, Tx } from '../db/index.ts';
 import { partners, roles, sessions, user_roles, users } from '../db/schema.ts';
@@ -21,7 +21,8 @@ export async function listUsers(reader: Reader) {
 			is_test: users.is_test,
 			mfa: sql<boolean>`${users.totp_confirmed_at} is not null`,
 			last_login_at: users.last_login_at,
-			remark: users.remark
+			remark: users.remark,
+			audit: auditOf('users')
 		})
 		.from(users)
 		.orderBy(sql`${users.status} = 'pending' desc`, asc(users.name));

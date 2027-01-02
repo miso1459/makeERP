@@ -69,7 +69,7 @@
 	<h2 class="font-semibold">{data.month} 확인 결과</h2>
 	<Grid label="확인 결과" rows={data.problems} columns={PROBLEMS} height={260} filter={false} empty="막는 항목이 없습니다." />
 	<h2 class="font-semibold">마감한 달</h2>
-	<Grid label="마감한 달" rows={data.rows} columns={ROWS} height={180} filter={false} selected={data.closing?.id} onselect={(row) => show(row.id)} empty="마감한 달이 없습니다." />
+	<Grid label="마감한 달" audit rows={data.rows} columns={ROWS} height={180} filter={false} selected={data.closing?.id} onselect={(row) => show(row.id)} empty="마감한 달이 없습니다." />
 	{#if data.closing}
 		<h2 class="font-semibold">{data.closing.month} 월말 수량 <span class="note font-normal">마감할 때 저장한 수량입니다.</span></h2>
 		<SearchBar bind:keyword placeholder="품목, 창고, 로트번호로 찾기" />

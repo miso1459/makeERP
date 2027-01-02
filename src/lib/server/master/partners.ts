@@ -1,5 +1,5 @@
 import { asc, eq } from 'drizzle-orm';
-import type { Actor } from '../audit.ts';
+import { auditOf, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save, updateRow } from '../crud.ts';
 import type { Reader, Tx } from '../db/index.ts';
 import { partners, warehouses } from '../db/schema.ts';
@@ -19,7 +19,8 @@ export const listPartners = (reader: Reader) =>
 			is_subcontractor: partners.is_subcontractor,
 			no_return_free: partners.no_return_free,
 			is_active: partners.is_active,
-			remark: partners.remark
+			remark: partners.remark,
+			audit: auditOf('partners')
 		})
 		.from(partners)
 		.orderBy(asc(partners.code));

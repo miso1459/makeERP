@@ -40,8 +40,8 @@
 		height?: number | string;
 		filter?: boolean;
 		paged?: boolean;
-		/** 줄마다 등록·수정 정보를 보여 주는 첫 열. 행의 audit을 쓴다. */
-		audit?: boolean;
+		/** 줄마다 등록·수정 정보를 보여 주는 첫 열. 행의 audit을 쓰거나 행으로 만든다. */
+		audit?: boolean | ((row: GridRow) => Audit);
 		label: string;
 		empty?: string;
 	} = $props();
@@ -88,7 +88,8 @@
 		editable: false,
 		header: () => renderComponent(AuditHead, {}),
 		cell: (ctx) => {
-			const value = original(ctx.row.original).audit as Audit | null | undefined;
+			const row = original(ctx.row.original);
+			const value = typeof audit === 'function' ? audit(row) : (row.audit as Audit | null | undefined);
 			return value ? renderComponent(AuditCell, { audit: value }) : '';
 		}
 	};

@@ -105,6 +105,7 @@
 	<SearchBar bind:keyword bind:values {filters} />
 	<Grid
 		label="{noun} 목록"
+		audit
 		rows={shown}
 		{columns}
 		paged

@@ -102,6 +102,7 @@
 	<p class="note">기본 권한은 모듈의 모든 프로그램에 적용하며 고치거나 지울 수 없습니다. 공지사항등록은 관리자만 저장합니다. 추가 권한은 프로그램마다 따로 정합니다. 기본 권한을 복사해서 시작할 수 있습니다.</p>
 	<Grid
 		label="권한 목록"
+		audit
 		rows={shown}
 		columns={LIST_COLUMNS.roles}
 		selected={form.value.id}

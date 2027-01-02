@@ -102,6 +102,7 @@
 			<h2 class="flex h-8 items-center font-semibold">마감한 내역</h2>
 			<Grid
 				label="마감한 내역"
+				audit
 				rows={data.closings}
 				columns={closingColumns(data.screen)}
 				height={220}

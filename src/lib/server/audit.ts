@@ -11,6 +11,12 @@ export const auditOf = (table: string) => {
 	return sql<Audit>`json_build_object('created_name', (select u.name from users u where u.id = ${t}.created_by), 'created_at', ${t}.created_at,
 		'modified_name', (select u.name from users u where u.id = ${t}.modified_by), 'modified_at', ${t}.modified_at)`;
 };
+/** 확정할 때 만들고 고치지 않는 줄(오더의 공정과 부품)의 정보. 그 전표를 확정한 사람과 시각이다. */
+export const confirmedOf = (table: string) => {
+	const t = sql.identifier(table);
+	const who = sql`(select u.name from users u where u.id = ${t}.confirmed_by)`;
+	return sql<Audit>`json_build_object('created_name', ${who}, 'created_at', ${t}.confirmed_at, 'modified_name', ${who}, 'modified_at', ${t}.confirmed_at)`;
+};
 type Audit = { created_name: string | null; created_at: string; modified_name: string | null; modified_at: string };
 
 type Values = Record<string, unknown>;

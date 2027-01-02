@@ -34,7 +34,8 @@ export async function listItems(reader: Reader) {
 			shelf_days: items.shelf_days,
 			safety_stock: plain(items.safety_stock),
 			is_active: items.is_active,
-			remark: items.remark
+			remark: items.remark,
+			audit: auditOf('items')
 		})
 		.from(items)
 		.orderBy(asc(items.code));

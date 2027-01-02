@@ -127,6 +127,7 @@
 	<SearchBar bind:keyword placeholder="외주처나 가공 품목으로 찾기" />
 	<Grid
 		label="외주 part list"
+		audit
 		rows={shown}
 		columns={LISTS}
 		height={200}

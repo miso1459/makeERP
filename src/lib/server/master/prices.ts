@@ -1,6 +1,6 @@
 import { asc, desc, eq, sql } from 'drizzle-orm';
 import { DIRECTION, values } from '../../columns.ts';
-import type { Actor } from '../audit.ts';
+import { auditOf, type Actor } from '../audit.ts';
 import { insertRow, save } from '../crud.ts';
 import type { Reader } from '../db/index.ts';
 import { item_units, items, partners, prices } from '../db/schema.ts';
@@ -29,7 +29,8 @@ export const listPrices = (reader: Reader) =>
 				string | null
 			>`(lead(${prices.start_date}) over (partition by ${prices.partner_id}, ${prices.item_id}, ${prices.unit}, ${prices.direction} order by ${prices.start_date}) - 1)::text`,
 			price: plain(prices.price),
-			remark: prices.remark
+			remark: prices.remark,
+			audit: auditOf('prices')
 		})
 		.from(prices)
 		.innerJoin(partners, eq(partners.id, prices.partner_id))

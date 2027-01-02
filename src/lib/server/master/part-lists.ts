@@ -26,7 +26,8 @@ export const listPartLists = (reader: Reader) =>
 			item_name: items.name,
 			no_return_free: part_lists.no_return_free,
 			is_active: part_lists.is_active,
-			remark: part_lists.remark
+			remark: part_lists.remark,
+			audit: auditOf('part_lists')
 		})
 		.from(part_lists)
 		.innerJoin(partners, eq(partners.id, part_lists.partner_id))

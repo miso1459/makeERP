@@ -375,6 +375,7 @@
 	</SearchBar>
 	<Grid
 		label="{def.name} 목록"
+		audit
 		rows={shown}
 		columns={docListColumns(kind, data.access.price)}
 		height={230}

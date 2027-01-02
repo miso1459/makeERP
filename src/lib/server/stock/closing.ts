@@ -1,5 +1,5 @@
 import { desc, eq, sql } from 'drizzle-orm';
-import type { Actor } from '../audit.ts';
+import { auditOf, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save } from '../crud.ts';
 import type { Reader } from '../db/index.ts';
 import { stock_closings, users } from '../db/schema.ts';
@@ -16,7 +16,8 @@ export const listStockClosings = (reader: Reader) =>
 			month: sql<string>`to_char(${stock_closings.month}, 'YYYY-MM')`,
 			closed_by: users.name,
 			closed_at: stock_closings.created_at,
-			remark: stock_closings.remark
+			remark: stock_closings.remark,
+			audit: auditOf('stock_closings')
 		})
 		.from(stock_closings)
 		.leftJoin(users, eq(users.id, stock_closings.created_by))

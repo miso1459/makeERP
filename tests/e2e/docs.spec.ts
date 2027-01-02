@@ -13,6 +13,14 @@ test('모든 화면이 오류 없이 열리고 목록을 엑셀로 받는다', a
 		expect(answer!.status(), screen.id).toBe(200);
 		await expect(page.getByRole('heading', { name: screen.name, exact: true, level: 1 })).toBeVisible();
 		const excel = page.getByRole('link', { name: 'Excel' });
+		// 등록·수정 정보는 합계나 계산한 결과만 보이는 화면에는 없다.
+		const grids = page.locator('.erp-grid');
+		const shown = (await grids.count()) > 0;
+		if (shown) await expect(grids.getByRole('columnheader').first()).toBeVisible();
+		const bare = ['on-hand', 'sub-stock', 'lots', 'trace', 'requirements', 'import'].includes(screen.id);
+		const heads = grids.getByRole('img', { name: '등록·수정 정보' });
+		if (bare) await expect(heads, screen.id).toHaveCount(0);
+		else if (shown) await expect(heads.first(), screen.id).toBeVisible();
 		if (await excel.count()) expect((await page.request.get((await excel.getAttribute('href'))!)).status(), screen.id).toBe(200);
 	}
 	expect(problems).toEqual([]);
@@ -87,8 +95,15 @@ test('발주를 확정하고 입고해 재고를 늘린다', async ({ page }) =>
 	await page.getByRole('button', { name: '발주 불러오기' }).click();
 	const picker = page.getByRole('dialog', { name: '발주 불러오기' });
 	await picker.getByLabel('찾기').fill(no);
+	// 창 안에서도 팝업이 뜨고, 줄은 체크되지 않는다. Esc는 팝업만 닫는다.
+	await picker.locator('tbody').getByRole('button', { name: '등록·수정 정보' }).click();
+	await expect(popup).toContainText('등록자테스트 관리자');
+	await page.keyboard.press('Escape');
+	await expect(popup).toBeHidden();
+	await expect(picker.getByRole('button', { name: '0건 넣기' })).toBeDisabled();
 	await picker.getByText(no).click();
 	await picker.getByRole('button', { name: '1건 넣기' }).click();
+	await expect(page.getByRole('grid', { name: '입고 품목' }).locator('tbody').getByRole('button', { name: '등록·수정 정보' })).toHaveCount(0);
 	await page.getByRole('combobox', { name: '입고 창고 *' }).selectOption({ label: '원자재 창고' });
 	await edit(page, '입고 품목', '수량', '71');
 	await toolbar(page, '저장').click();

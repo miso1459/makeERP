@@ -1,5 +1,5 @@
 import { asc, eq } from 'drizzle-orm';
-import type { Actor } from '../audit.ts';
+import { auditOf, type Actor } from '../audit.ts';
 import { deleteRow, insertRow, lockRow, save, updateRow } from '../crud.ts';
 import type { Reader } from '../db/index.ts';
 import { partners, warehouses } from '../db/schema.ts';
@@ -16,7 +16,8 @@ export const listWarehouses = (reader: Reader) =>
 			kind: warehouses.kind,
 			partner_name: partners.name,
 			is_active: warehouses.is_active,
-			remark: warehouses.remark
+			remark: warehouses.remark,
+			audit: auditOf('warehouses')
 		})
 		.from(warehouses)
 		.leftJoin(partners, eq(partners.id, warehouses.partner_id))

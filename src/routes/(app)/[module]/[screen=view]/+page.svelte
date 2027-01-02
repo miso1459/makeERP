@@ -48,6 +48,7 @@
 	</SearchBar>
 	<Grid
 		label="조회 결과"
+		audit={view.audit}
 		rows={shown}
 		columns={viewColumns(data.id, data.price)}
 		paged

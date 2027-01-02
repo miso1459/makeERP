@@ -1,4 +1,5 @@
 import { eq, sql, type SQL } from 'drizzle-orm';
+import { auditOf } from '../audit.ts';
 import { toQty } from '../../qty.ts';
 import type { Reader } from '../db/index.ts';
 import { doc_lines } from '../db/schema.ts';
@@ -24,6 +25,7 @@ export type Pending = {
 	lot_no: string | null;
 	step_name: string | null;
 	qty: string;
+	audit: unknown;
 };
 
 /** 검사를 기다리는 수량. 원래 전표의 줄과 로트마다 한 줄이다. 확정하는 중인 검사(mine)는 세지 않는다. */
@@ -51,7 +53,7 @@ export const listPending = (reader: Reader, only?: SQL, mine = 0) =>
 			d.id::int as doc_id, d.no, d.doc_date::text as doc_date, p.name as partner_name,
 			i.id::int as item_id, i.code as item_code, i.name as item_name, i.unit,
 			q.warehouse_id::int as warehouse_id, w.name as warehouse_name, q.lot_id::int as lot_id, t.lot_no,
-			s.name as step_name, trim_scale(q.qty)::text as qty
+			s.name as step_name, trim_scale(q.qty)::text as qty, ${auditOf('l')} as audit
 		from pending q join doc_lines l on l.id = q.line_id join docs d on d.id = l.doc_id join items i on i.id = l.item_id
 		left join partners p on p.id = d.partner_id left join warehouses w on w.id = q.warehouse_id
 		left join lots t on t.id = q.lot_id left join order_steps s on s.id = l.step_id
