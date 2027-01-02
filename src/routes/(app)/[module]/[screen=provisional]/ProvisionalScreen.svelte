@@ -74,6 +74,9 @@
 		onedit={data.writable ? edit : undefined}
 		oncheck={data.writable ? (keys, field, value) => keys.forEach((key) => form.lines.edit(key, field, value)) : undefined}
 		empty="가단가인 {sale ? '수주' : '발주'}가 없습니다."
-	/>
-	<p class="note">진단가는 원래 {sale ? '수주일' : '발주일'}부터 적용하는 단가 이력이 됩니다. 이미 마감한 전표가 이어져 있으면 바꿀 수 없습니다.</p>
+	>
+		{#snippet note()}
+			진단가는 원래 {sale ? '수주일' : '발주일'}부터 적용하는 단가 이력이 됩니다. 이미 마감한 전표가 이어져 있으면 바꿀 수 없습니다.
+		{/snippet}
+	</Grid>
 </Screen>

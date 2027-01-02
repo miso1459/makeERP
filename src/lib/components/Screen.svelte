@@ -77,7 +77,7 @@
 	</button>
 {/snippet}
 
-<div class="screen flex min-h-full flex-col gap-3 px-6 pt-3 pb-2">
+<div class="screen flex min-h-full flex-col gap-3 px-6 pt-3 pb-0.5">
 	<div class="flex flex-wrap items-baseline gap-x-3">
 		<h1 class="border-b-2 border-accent pb-1 text-2xl font-bold text-title">{title ?? screen.name}</h1>
 		<p class="text-muted">{desc ?? screen.desc}</p>

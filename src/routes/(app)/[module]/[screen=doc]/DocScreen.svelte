@@ -338,7 +338,11 @@
 		{ field: 'bad', header: '불량', width: 95, type: 'number', as: 'qty' },
 		{ field: 'left', header: '남은 수량', width: 110, type: 'number', as: 'qty' }
 	];
+	/** 낮은 화면에서는 전표 목록을 줄여 페이지가 넘치지 않게 한다. */
+	let viewport = $state(900);
 </script>
+
+<svelte:window bind:innerHeight={viewport} />
 
 <Screen
 	id={page.params.screen as ScreenId}
@@ -397,7 +401,7 @@
 		audit
 		rows={shown}
 		columns={docListColumns(kind, data.access.price)}
-		height={230}
+		height={viewport < 850 ? 170 : 230}
 		filter={false}
 		selected={form.value.id}
 		counted={(row) => row.status !== 'canceled'}
@@ -476,7 +480,7 @@
 		rows={lines.rows}
 		{columns}
 		rowKey="key"
-		height={kind === 'production_result' ? 170 : data.detail?.parts.length ? 270 : 'fill'}
+		height={kind === 'production_result' && parts.length > 0 && selected ? 170 : data.detail?.parts.length ? 270 : 'fill'}
 		filter={false}
 		selected={lines.selected}
 		onselect={(row) => (lines.selected = String(row.key))}
@@ -524,7 +528,7 @@
 		{#if data.detail.steps.length > 0}
 			<Grid label="공정" audit rows={data.detail.steps.map(made)} columns={STEPS} height={150} filter={false} />
 		{/if}
-		<Grid label={kind === 'production_order' ? '자재' : '사급대상'} audit rows={data.detail.parts.map(made)} columns={PARTS} height={220} filter={false} />
+		<Grid label={kind === 'production_order' ? '자재' : '사급대상'} audit rows={data.detail.parts.map(made)} columns={PARTS} height="fill" filter={false} />
 	{/if}
 </Screen>
 {#if filter !== undefined}

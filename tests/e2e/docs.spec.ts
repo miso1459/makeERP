@@ -81,8 +81,9 @@ test('발주를 확정하고 입고해 재고를 늘린다', async ({ page }) =>
 	await expect(popup).toBeHidden();
 	await stamp.click();
 	await expect(popup).toBeVisible();
-	await page.mouse.move(800, 300);
-	await page.mouse.wheel(0, -400);
+	// 화면은 세로로 넘치지 않으니 그리드를 가로로 밀어 단추를 옮긴다.
+	await grid.hover();
+	await page.mouse.wheel(400, 0);
 	await expect(popup).toBeHidden();
 	// 복사한 줄은 아직 저장하지 않아 정보가 없다.
 	await toolbar(page, '복사').click();

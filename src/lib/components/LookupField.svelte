@@ -35,6 +35,7 @@
 		type="button"
 		class="field flex items-center text-left disabled:cursor-default"
 		{disabled}
+		data-required={required || undefined}
 		onclick={() => lookup.open()}
 	>
 		<span class={['truncate', !text && 'text-muted']}>{text || '눌러서 찾기'}</span>

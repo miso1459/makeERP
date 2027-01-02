@@ -106,7 +106,11 @@
 			form.notice = { tone: 'warn', text: `BOM 부품 ${answer.result.length}개를 불러왔습니다. 확인하고 저장하세요.` };
 		}
 	}
+	/** 낮은 화면에서는 위 목록을 줄인다. */
+	let viewport = $state(900);
 </script>
+
+<svelte:window bind:innerHeight={viewport} />
 
 <Screen
 	id="part-lists"
@@ -129,7 +133,7 @@
 		audit
 		rows={shown}
 		columns={LISTS}
-		height={200}
+		height={viewport < 950 ? 150 : 200}
 		filter={false}
 		selected={form.value.id}
 		onselect={(row) => row.id !== form.value.id && move(row.id as number)}
@@ -169,7 +173,6 @@
 	</div>
 	<div class="flex flex-wrap items-center gap-2">
 		<h2 class="font-semibold">지급 자재</h2>
-		<span class="note">BOM을 불러와 외주처에 맞게 고칩니다. 외주 발주에는 발주일에 사용기간 안에 있는 자재만 적용합니다.</span>
 		<label class="ml-auto flex items-center gap-2">기준일<input type="date" class="field w-40!" bind:value={date} /></label>
 		<button type="button" class="btn" disabled={!open || !form.value.item_id || !date} onclick={loadBom}><Download size={15} />BOM 불러오기</button>
 		<RowActions
@@ -193,6 +196,10 @@
 		onedit={open ? lines.edit : undefined}
 				onrows={(keys) => (lines.picked = keys as string[])}
 		empty="자재가 없습니다. BOM 불러오기나 행추가를 누르세요."
-	/>
+	>
+		{#snippet note()}
+			BOM을 불러와 외주처에 맞게 고칩니다. 외주 발주에는 발주일에 사용기간 안에 있는 자재만 적용합니다.
+		{/snippet}
+	</Grid>
 </Screen>
 <Lookup bind:this={lookup} kind="items" title="자재 찾기" multiple onpick={addParts} />

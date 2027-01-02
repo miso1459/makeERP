@@ -55,7 +55,7 @@
 	<div class="grid grid-cols-[minmax(90px,1fr)_2fr] items-center gap-x-3 gap-y-1">
 		{#if type === 'segment'}
 			<span id="{id}-label" class={['font-medium', required && 'text-required']}>{label}{required ? ' *' : ''}</span>
-			<div role="radiogroup" aria-labelledby="{id}-label" class="flex h-8 gap-0.5 rounded-full bg-field p-0.5">
+			<div role="radiogroup" aria-labelledby="{id}-label" class="segment flex h-8 gap-0.5 rounded-full p-0.5" data-required={required || undefined} data-readonly={disabled || undefined}>
 				{#each choices as choice (choice.value)}
 					<label
 						class="flex flex-1 cursor-pointer items-center justify-center rounded-full px-2 font-medium whitespace-nowrap has-checked:bg-primary has-checked:text-on-primary has-focus-visible:outline-2 has-disabled:cursor-default has-disabled:opacity-50"
@@ -68,12 +68,12 @@
 		{:else}
 			<label for={id} class={['font-medium', required && 'text-required']}>{label}{required ? ' *' : ''}</label>
 			{#if type === 'select'}
-				<select {id} class="field" {disabled} aria-invalid={!!error} bind:value>
+				<select {id} class="field" {disabled} data-required={required || undefined} aria-required={required} aria-invalid={!!error} bind:value>
 					{#if blank !== undefined || !value}<option value={null}>{blank ?? '고르세요'}</option>{/if}
 					{#each choices as choice (choice.value)}<option value={choice.value}>{choice.label}</option>{/each}
 				</select>
 			{:else if type === 'date'}
-				<input {id} type="date" class="field" {disabled} aria-invalid={!!error} bind:value />
+				<input {id} type="date" class="field" {disabled} data-required={required || undefined} aria-required={required} aria-invalid={!!error} bind:value />
 			{:else}
 				<input
 					{id}
@@ -81,6 +81,8 @@
 					class={['field', type === 'number' && 'text-right']}
 					inputmode={type === 'number' ? 'decimal' : undefined}
 					autocomplete="off"
+					data-required={required || undefined}
+					aria-required={required}
 					{disabled}
 					{placeholder}
 					aria-invalid={!!error}

@@ -3,7 +3,7 @@
 </script>
 
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { compileExcelFilter, renderComponent, SvGrid, type GridColumns, type SvGridApi } from '@svgrid/grid';
 	import { page } from '$app/state';
 	import { labelOf, type Col } from '#lib/columns.ts';
@@ -32,7 +32,8 @@
 		paged = false,
 		audit = false,
 		label,
-		empty = '표시할 데이터가 없습니다.'
+		empty = '표시할 데이터가 없습니다.',
+		note
 	}: {
 		rows: GridRow[];
 		columns: readonly Col[];
@@ -56,10 +57,18 @@
 		audit?: boolean | ((row: GridRow) => Audit);
 		label: string;
 		empty?: string;
+		/** 그리드 왼쪽 아래의 안내. 아래에 따로 두면 화면 여백이 늘어난다. */
+		note?: Snippet;
 	} = $props();
 
 	const canEdit = (col: Col, row: GridRow) =>
 		!!onedit && col.type !== 'check' && (typeof col.edit === 'function' ? col.edit(row) : !!col.edit);
+	/** 포커스 줄의 셀 테두리를 정하는 구분 */
+	function cellKind(col: Col, row: GridRow) {
+		if (col.type === 'check') return oncheck ? 'cell-edit cell-optional' : 'cell-readonly';
+		if (!canEdit(col, row)) return 'cell-readonly';
+		return col.required ? 'cell-edit cell-required' : 'cell-edit cell-optional';
+	}
 
 	/** 그리드에는 화면 이름으로 바꾼 사본을 준다. 그래야 필터와 정렬이 보이는 글자대로 된다. */
 	const display = (col: Col, value: unknown) => {
@@ -157,7 +166,7 @@
 				}
 			}),
 			...(onedit && {
-				cellClass: (ctx) => (canEdit(col, original(ctx.row.original)) ? 'cell-edit' : '')
+				cellClass: (ctx) => cellKind(col, original(ctx.row.original))
 			})
 		}))
 	]);
@@ -250,7 +259,7 @@
 
 <svelte:window onpointerup={() => (from = null)} />
 
-<div class={['erp-grid-box', height === 'fill' && 'fill']}>
+<div class={['erp-grid-box', height === 'fill' && 'fill', paged && 'paged']}>
 <div
 	class="erp-grid"
 	style:height={height === 'fill' ? undefined : `${height}px`}
@@ -299,17 +308,19 @@
 </div>
 <div class="stats" role="group" aria-label="선택 집계">
 	{#each stats ?? [] as [name, value] (name)}<span><span class="note">{name}</span> {value}</span>{/each}
+	{#if note}<span class="note remark">{@render note()}</span>{/if}
 </div>
 </div>
 
 <style>
 	.erp-grid-box {
+		position: relative;
 		display: flex;
 		min-width: 0;
 		flex-direction: column;
 	}
 	.erp-grid-box.fill {
-		min-height: 260px;
+		min-height: 120px;
 		flex: 1 1 0;
 	}
 	.erp-grid-box.fill .erp-grid {
@@ -318,13 +329,48 @@
 	}
 	.stats {
 		display: flex;
-		min-height: 20px;
+		min-height: 18px;
 		gap: 16px;
 		padding: 0 4px;
 		font-size: 13px;
-		line-height: 20px;
+		line-height: 18px;
 		white-space: nowrap;
 		overflow: hidden;
+	}
+	/* 화면을 채우는 그리드는 보일 것이 없으면 집계 줄을 접어 아래 여백을 없앤다. */
+	.fill .stats {
+		min-height: 0;
+	}
+	.remark {
+		min-width: 0;
+		font-size: 13px;
+		white-space: normal;
+	}
+	/* 쪽 이동 줄의 왼쪽은 비어 있어 집계와 안내를 그 자리에 겹친다. */
+	.paged .stats {
+		position: absolute;
+		bottom: 1px;
+		left: 8px;
+		max-width: calc(100% - 470px);
+		min-height: 34px;
+		align-items: center;
+	}
+	.erp-grid :global(.sv-grid-pagination) {
+		min-height: 34px;
+		padding-block: 2px;
+	}
+	/* 자료가 적어도 합계 줄은 그리드 바닥에 둔다. */
+	.erp-grid :global(.sv-grid-table) {
+		display: flex;
+		min-height: 100%;
+		flex-direction: column;
+	}
+	.erp-grid :global(.sv-grid-foot) {
+		margin-top: auto;
+	}
+	/* 행 필터는 열의 filterable 설정을 따르지 않아 이력 열의 칸을 감춘다. */
+	.erp-grid :global(.sv-grid-filter-row-control:has([data-svgrid-filter-col='__audit'])) {
+		visibility: hidden;
 	}
 	.erp-grid :global(.sv-grid-summary-column) {
 		text-align: right;
@@ -359,5 +405,26 @@
 	}
 	.erp-grid :global(td.cell-edit) {
 		background: color-mix(in oklab, var(--info-bg) 35%, var(--bg));
+	}
+	/* 포커스 줄은 강조색이 바탕을 덮으므로 필수(주황), 선택(파랑), 읽기전용(회색 바탕)을 다시 구분한다. */
+	.erp-grid :global(tr:is(.row-on, :has(.sv-grid-cell-active)) td:is(.cell-required, .cell-optional)) {
+		background: var(--bg) !important;
+		outline: 1px solid var(--accent);
+		outline-offset: -1px;
+	}
+	.erp-grid :global(tr:is(.row-on, :has(.sv-grid-cell-active)) td.cell-required) {
+		outline: 2px solid var(--required);
+		outline-offset: -2px;
+	}
+	.erp-grid :global(tr:is(.row-on, :has(.sv-grid-cell-active)) td.cell-readonly) {
+		background: var(--field) !important;
+	}
+	.erp-grid :global(tr td.sv-grid-cell-active.cell-optional) {
+		outline-width: 2px;
+		outline-offset: -2px;
+	}
+	.erp-grid :global(tr td.sv-grid-cell-active.cell-required) {
+		outline-width: 3px;
+		outline-offset: -3px;
 	}
 </style>

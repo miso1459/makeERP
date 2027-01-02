@@ -63,9 +63,11 @@
 		<h2 class="font-semibold">필요한 자재</h2>
 		<label class="flex items-center gap-1.5"><input type="checkbox" class="size-4 accent-primary" bind:checked={onlyShort} />부족한 것만</label>
 	</div>
-	<Grid label="필요한 자재" rows={shown} columns={REQUIREMENT_COLUMNS} height="fill" empty={result ? '부족한 자재가 없습니다.' : '조회를 누르면 계산합니다.'} />
-	<p class="note">
-		오늘 쓰는 BOM으로 계산합니다. 반제품은 가용 재고를 뺀 부족분만 아래 단계로 펼칩니다. 다른 오더가 쓰려는 재고는 구분하지 못하니, 여러 생산품을 함께 만들면 한 번에 넣어 조회하세요.
-	</p>
+	<Grid label="필요한 자재" rows={shown} columns={REQUIREMENT_COLUMNS} height="fill" empty={result ? '부족한 자재가 없습니다.' : '조회를 누르면 계산합니다.'}
+	>
+		{#snippet note()}
+			오늘 쓰는 BOM으로 계산합니다. 반제품은 가용 재고를 뺀 부족분만 아래 단계로 펼칩니다. 다른 오더가 쓰려는 재고는 구분하지 못하니, 여러 생산품을 함께 만들면 한 번에 넣어 조회하세요.
+		{/snippet}
+	</Grid>
 </Screen>
 <Lookup bind:this={lookup} kind="items" filter="make,outsource" title="생산품 찾기" multiple onpick={(found) => lines.add(...found.map((f) => ({ item_id: f.id, item_code: f.code, item_name: f.name, unit: f.unit, qty: '1' })))} />
