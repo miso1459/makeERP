@@ -7,3 +7,6 @@ build/
 *.log
 *.xlsx
 .claude/settings.local.json
+tests/e2e/.session
+test-results/
+playwright-report/
